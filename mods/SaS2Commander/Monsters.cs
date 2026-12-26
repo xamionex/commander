@@ -35,11 +35,14 @@ namespace Commander
             return string.IsNullOrEmpty(title) ? monster.name : title;
         }
 
-        /// <summary>How far the body of a big monster reaches out in front of it. Nobody can stand inside of it.</summary>
+        /// <summary>
+        /// How far the body of a big monster reaches out in front of it. Nobody can stand inside of it.
+        /// The game only knows the real size after drawing it. Arms and weapons can reach much further than half of the width, but never further than all of it.
+        /// </summary>
         public static float Reach(string name)
         {
             var monster = MonsterCatalog.monsterDef.First(m => m.name == name);
-            return monster.gameMonster.giant ? monster.shadowWidth / 2f : 0f;
+            return monster.gameMonster.giant ? monster.shadowWidth : 0f;
         }
 
         /// <summary>Add a monster that looks at the player. False when there is no room for another character.</summary>
