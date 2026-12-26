@@ -1,0 +1,27 @@
+[package]
+name = "commander"
+version = "0.1.0"
+edition = "2024"
+description = "Gives items and more in Salt and Sanctuary and Salt and Sacrifice while they run"
+
+[features]
+default = ["updates"]
+# The check for a newer version and installing it. The version for Nexus Mods is built without it.
+updates = ["sas-ui/updates"]
+
+[dependencies]
+sas-parser = { git = "https://github.com/xamionex/sas-parser.git" }
+sas-ui = { git = "https://github.com/xamionex/sas-ui.git" }
+eframe = { version = "0.36.2", features = ["glow"] }
+egui = "0.36.2"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+dirs = "7.0.0"
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+rfd = "0.18.0"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true

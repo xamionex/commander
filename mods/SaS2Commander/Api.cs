@@ -1,0 +1,95 @@
+global using Common;
+global using ProjectMage.character;
+global using ProjectMage.player;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using HarmonyLib;
+using Menumancer.hud;
+using ProjectMage;
+using ProjectMage.gamestate;
+using ProjectMage.gamestate.outro;
+using ProjectMage.gamestate.outro.credits;
+using ProjectMage.storage;
+
+namespace Commander
+{
+    /// <summary>What Commander needs to know about a running Salt and Sacrifice.</summary>
+    internal static class Api
+    {
+        public const string Game = "sas2";
+
+        private static readonly Func<GameSession, bool> InTransition = AccessTools.MethodDelegate<Func<GameSession, bool>>(AccessTools.Method(typeof(GameSession), "IsTransitionInProgress"));
+
+        /// <summary>True once the lists of items and monsters are there.</summary>
+        public static bool Ready { get { return ProjectMage.loader.Loader.isLoadComplete; } }
+
+        /// <summary>The player whose world this is. Only means something while a save is loaded.</summary>
+        public static int MainPlayer { get { return GameSessionMgr.gameSession == null ? 0 : Math.Max(0, GameSessionMgr.gameSession.mainPlayerIdx); } }
+
+        /// <summary>True from the moment a save is loaded until the player is back in the menu.</summary>
+        public static bool SaveLoaded { get { return GameState.state == GameState.STATE_PLAYING && CharacterOf(MainPlayer) != null; } }
+
+        /// <summary>Why nothing can be changed right now, or null.</summary>
+        public static string NotReady()
+        {
+            if (!Ready || GameState.state == GameState.STATE_INTRO_LOADING) return "The game is still loading";
+            if (!SaveLoaded) return "Load a save first";
+            if (IntroManager.active) return "Not during the intro";
+            if (OutroManager.active || Credits.active) return "Not during the ending";
+            return InTransition(GameSessionMgr.gameSession) ? "Wait until the area is loaded" : null;
+        }
+
+        /// <summary>The character of a player on this PC that has a save, or null.</summary>
+        public static Character CharacterOf(int id)
+        {
+            if (PlayerMgr.player == null || CharMgr.character == null || id < 0 || id >= PlayerMgr.player.Length) return null;
+            var player = PlayerMgr.player[id];
+            if (player == null || !player.active || !player.isLocal || player.playerSaveList.activeDataIdx < 0) return null;
+            if (player.charIdx < 0 || player.charIdx >= CharMgr.character.Length) return null;
+            var character = CharMgr.character[player.charIdx];
+            return character != null && character.exists ? character : null;
+        }
+
+        /// <summary>Everyone who plays on this PC, the owner of the world first.</summary>
+        public static List<Person> People()
+        {
+            var people = new List<Person>();
+            foreach (int id in new[] { MainPlayer, 1 - MainPlayer })
+            {
+                var character = CharacterOf(id);
+                if (character != null) people.Add(new Person(id, PlayerMgr.player[id].name, PlayerMgr.player[id], character));
+            }
+            return people;
+        }
+
+        public static string SaveFile(Player player)
+        {
+            int slot = player.playerSaveList.activeDataIdx;
+            return slot < 0 ? null : Path.Combine(StorageJob.GetSaveDir(), "dat" + slot + ".slv");
+        }
+
+        public static bool KeyDown(string key) { return Enum.TryParse(key, true, out Keys k) && Game1.Instance.IsActive && Keyboard.GetState().IsKeyDown(k); }
+
+        public static void DrawLines(string[] lines)
+        {
+            var viewport = Game1.Instance.GraphicsDevice.Viewport;
+            float scale = viewport.Height / 1080f;
+            SpriteTools.BeginAlpha();
+            for (int i = 0; i < lines.Length; i++)
+                Text.DrawText(new StringBuilder(lines[i]), new Vector2(viewport.Width / 2f, (120f + i * 44f) * scale), Color.White, 0.7f * scale, 1);
+            SpriteTools.End();
+        }
+    }
+
+    [HarmonyPatch]
+    internal static class Hooks
+    {
+        [HarmonyPostfix, HarmonyPatch(typeof(GameState), "Update")]
+        private static void Frame() { Plugin.Guard(h => h.Frame()); }
+
+        [HarmonyPostfix, HarmonyPatch(typeof(GameState), "Draw")]
+        private static void Draw() { Plugin.Guard(h => h.Draw()); }
+    }
+}

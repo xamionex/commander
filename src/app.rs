@@ -1,0 +1,285 @@
+//! The window: games and status at the top, one tab per kind of wish, messages at the bottom.
+
+use crate::config::Config;
+use crate::mods::{self, ModState};
+use crate::session::{Answer, Session};
+use crate::steam;
+use crate::update::APP;
+use egui::{Color32, RichText};
+use sas_parser::Game;
+use sas_ui::{Theme, ThemeEditorState, UPDATES, UpdateSettings, Updates, show_theme_window};
+
+const GOOD: Color32 = Color32::from_rgb(90, 190, 90);
+/// How often to look whether BepInEx or the mod were installed in the meantime, in seconds.
+const MOD_CHECK: f64 = 2.0;
+/// Space the buttons on the right of the top bar need. With less they get their own row, so they never cover the status.
+const RIGHT_WIDTH: f32 = 430.0;
+
+pub struct CommanderApp {
+    config: Config,
+    game: Game,
+    session: Session,
+    installed: ModState,
+    next_mod_check: f64,
+    updates: Updates,
+    message: Option<String>,
+    /// Good news, shown until it is closed.
+    note: Option<String>,
+    theme: Theme,
+    theme_open: bool,
+    theme_editor: ThemeEditorState,
+}
+
+impl CommanderApp {
+    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        let mut config = Config::load();
+        for (game, folder) in steam::find_games() {
+            if config.game_folder(game).is_none_or(|old| steam::find_game_in(old).is_none_or(|(found, _)| found != game)) {
+                config.set_game_folder(game, folder);
+            }
+        }
+        if let Some(theme) = &config.theme {
+            theme.apply(&cc.egui_ctx);
+        }
+        let game = if config.sas1_open { Game::Sas1 } else { Game::Sas2 };
+        let updates = Updates::new(APP, config.last_version.as_deref());
+        let mut app = Self {
+            theme: config.theme.clone().unwrap_or_else(Theme::dark),
+            config,
+            game,
+            session: Session::default(),
+            installed: ModState::default(),
+            next_mod_check: 0.0,
+            updates,
+            message: None,
+            note: None,
+            theme_open: false,
+            theme_editor: ThemeEditorState::default(),
+        };
+        app.open_game(game, &cc.egui_ctx);
+        app
+    }
+
+    fn open_game(&mut self, game: Game, ctx: &egui::Context) {
+        self.game = game;
+        self.config.sas1_open = game == Game::Sas1;
+        self.save_config();
+        self.check_mods();
+        self.session = match self.config.game_folder(game) {
+            Some(folder) => {
+                let ctx = ctx.clone();
+                Session::new(mods::config_folder(folder), move || ctx.request_repaint())
+            }
+            None => Session::default(),
+        };
+    }
+
+    /// See whether the mod is there, and update old ones in both games.
+    fn check_mods(&mut self) {
+        let mut updated = Vec::new();
+        for game in [Game::Sas1, Game::Sas2] {
+            let Some(folder) = self.config.game_folder(game) else {
+                continue;
+            };
+            if mods::state(folder, game) != ModState::Old {
+                continue;
+            }
+            match mods::install(folder, game) {
+                Ok(()) => updated.push(game.label()),
+                Err(error) => self.message = Some(error),
+            }
+        }
+        if !updated.is_empty() {
+            self.note = Some(format!("Updated the mod for {} to version {}. If the game is running, restart it.", updated.join(" and "), mods::VERSION));
+        }
+        self.installed = self.config.game_folder(self.game).map(|folder| mods::state(folder, self.game)).unwrap_or_default();
+    }
+
+    fn install_mod(&mut self) {
+        let Some(folder) = self.config.game_folder(self.game) else {
+            return;
+        };
+        match mods::install(folder, self.game) {
+            Ok(()) => {
+                self.note = Some(format!("Installed the mod for {}, version {}. If the game is running, restart it.", self.game.label(), mods::VERSION));
+                self.installed = ModState::Ready;
+            }
+            Err(error) => self.message = Some(error),
+        }
+    }
+
+    fn save_config(&mut self) {
+        if let Err(error) = self.config.save() {
+            self.message = Some(error);
+        }
+    }
+
+    fn show_answer(&mut self, answer: Answer) {
+        if answer.ok {
+            self.message = None;
+            self.note = Some(answer.text);
+        } else {
+            self.message = Some(answer.text);
+        }
+    }
+
+    fn status(&self, visuals: &egui::Visuals) -> (Color32, String) {
+        let warn = visuals.warn_fg_color;
+        let connected = self.session.connected();
+        let running = self.session.mod_version();
+        let mine = mods::numbers(mods::VERSION);
+        if !connected {
+            return match self.installed {
+                ModState::NoBepInEx => (warn, "This game needs BepInEx first".into()),
+                ModState::Missing => (warn, "The mod is not installed".into()),
+                ModState::Old => (warn, "The mod is old".into()),
+                ModState::Newer => (warn, "The mod is newer than this app. Update Commander".into()),
+                ModState::Ready => (visuals.weak_text_color(), "Game not running".into()),
+            };
+        }
+        if running > mine {
+            return (warn, "The mod is newer than this app. Update Commander".into());
+        }
+        if !running.is_empty() && running < mine {
+            return (warn, "Restart the game to use the updated mod".into());
+        }
+        match (self.session.why_not(), self.session.player()) {
+            (Some(reason), _) => (warn, reason.into()),
+            (None, Some(player)) => (GOOD, format!("Playing as {}", player.name)),
+            (None, None) => (GOOD, "Connected".into()),
+        }
+    }
+
+    fn top_bar(&mut self, ui: &mut egui::Ui) {
+        let fits = ui.horizontal(|ui| {
+            for game in [Game::Sas1, Game::Sas2] {
+                if ui.selectable_label(self.game == game, game.label()).clicked() && self.game != game {
+                    self.open_game(game, ui.ctx());
+                }
+            }
+            ui.separator();
+            let (color, status) = self.status(ui.visuals());
+            ui.label(RichText::new(status).color(color));
+            if !self.session.connected() {
+                match self.installed {
+                    ModState::NoBepInEx => {
+                        let page = mods::bepinex_page(self.game);
+                        if ui.button("Get BepInEx").on_hover_text(format!("Opens {page}")).clicked() {
+                            ui.ctx().open_url(egui::OpenUrl::new_tab(page));
+                        }
+                    }
+                    ModState::Missing if ui.button("Install mod").clicked() => self.install_mod(),
+                    ModState::Old if ui.button("Update mod").clicked() => self.install_mod(),
+                    _ => {}
+                }
+            }
+            let fits = ui.available_width() >= RIGHT_WIDTH;
+            if fits {
+                self.right_buttons(ui);
+            }
+            fits
+        });
+        if !fits.inner {
+            ui.horizontal(|ui| self.right_buttons(ui));
+        }
+    }
+
+    fn right_buttons(&mut self, ui: &mut egui::Ui) {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui.button("Theme").clicked() {
+                self.theme_open = true;
+            }
+            if ui.button("Game folder...").clicked() {
+                self.choose_folder(ui.ctx());
+            }
+            self.updates.buttons(ui);
+            if UPDATES {
+                ui.menu_button("Updates", |ui| {
+                    if Updates::checkboxes(ui, &mut self.config.check_updates, &mut self.config.install_updates) {
+                        self.save_config();
+                    }
+                });
+            }
+        });
+    }
+
+    fn choose_folder(&mut self, ctx: &egui::Context) {
+        let Some(folder) = rfd::FileDialog::new().set_title("Choose a game folder").pick_folder() else {
+            return;
+        };
+        match steam::find_game_in(&folder) {
+            Some((game, folder)) => {
+                self.config.set_game_folder(game, folder);
+                self.open_game(game, ctx);
+            }
+            None => self.message = Some("This folder does not contain one of the games".to_string()),
+        }
+    }
+
+    fn bottom(&mut self, ui: &mut egui::Ui) {
+        if let Some(message) = self.message.clone() {
+            ui.horizontal(|ui| {
+                ui.colored_label(ui.visuals().error_fg_color, message);
+                if ui.small_button("Close").clicked() {
+                    self.message = None;
+                }
+            });
+        }
+        if let Some(note) = self.note.clone() {
+            ui.horizontal(|ui| {
+                ui.label(note);
+                if ui.small_button("Close").clicked() {
+                    self.note = None;
+                }
+            });
+        }
+        egui::CollapsingHeader::new(format!("Log ({})", self.session.log.len())).id_salt("log").show(ui, |ui| {
+            if ui.small_button("Clear").clicked() {
+                self.session.log.clear();
+            }
+            egui::ScrollArea::vertical().max_height(160.0).stick_to_bottom(true).auto_shrink([false, true]).show(ui, |ui| {
+                for line in &self.session.log {
+                    ui.monospace(line);
+                }
+            });
+        });
+    }
+}
+
+impl eframe::App for CommanderApp {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let now = ui.input(|i| i.time);
+        for answer in self.session.read() {
+            self.show_answer(answer);
+        }
+        if matches!(self.installed, ModState::NoBepInEx | ModState::Missing) && now >= self.next_mod_check {
+            self.next_mod_check = now + MOD_CHECK;
+            self.check_mods();
+        }
+        egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
+        egui::Panel::bottom("bottom").show(ui, |ui| self.bottom(ui));
+        let settings = UpdateSettings {
+            check: &mut self.config.check_updates,
+            install: &mut self.config.install_updates,
+            last_version: &mut self.config.last_version,
+        };
+        if self.updates.show(ui.ctx(), settings, false) {
+            self.save_config();
+        }
+        egui::CentralPanel::default().show(ui, |ui| {
+            if self.config.game_folder(self.game).is_none() {
+                ui.centered_and_justified(|ui| ui.label(format!("{} was not found. Choose its folder at the top right.", self.game.label())));
+            }
+        });
+        let response = show_theme_window(ui.ctx(), &mut self.theme_open, &mut self.theme, &mut self.theme_editor);
+        if response.reset_default {
+            self.config.theme = None;
+            Theme::reset_context(ui.ctx());
+            self.save_config();
+        } else if response.changed {
+            self.config.theme = Some(self.theme.clone());
+            self.theme.apply(ui.ctx());
+            self.save_config();
+        }
+    }
+}

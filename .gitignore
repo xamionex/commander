@@ -1,0 +1,14 @@
+/target
+/out
+.idea
+.vs
+.vscode
+*.user
+bin/
+obj/
+Cargo.lock
+.gamelocation
+/mods/*/lib/
+/mods/SaS1Commander/SaS1Commander/
+/mods/SaS2Commander/SaS2Commander/
+/mods/*/*.zip
