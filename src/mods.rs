@@ -120,8 +120,10 @@ fn file_version(dll: &[u8]) -> Vec<u32> {
         return Vec::new();
     };
     let text: String = dll[start + key.len()..]
-        .chunks_exact(2)
-        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| u16::from_le_bytes(*pair))
         .skip_while(|letter| *letter == 0)
         .take_while(|letter| *letter != 0)
         .take(40)
