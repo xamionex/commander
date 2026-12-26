@@ -5,6 +5,7 @@ mod catalog;
 mod config;
 mod grid;
 mod icons;
+mod kits;
 mod link;
 mod mods;
 mod session;

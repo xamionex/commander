@@ -1,6 +1,7 @@
 //! The running game as the app knows it, and the wishes that go to it.
 
 use crate::catalog::{Catalog, Item};
+use crate::kits::{KitItem, Kits, UsedKeys};
 use crate::link::{Link, LinkEvent};
 use crate::mods;
 use sas_parser::Game;
@@ -62,14 +63,22 @@ pub struct Session {
     /// The player that the game was told about.
     watched: Option<u32>,
     asked: u64,
+    pub kits: Kits,
+    pub used_keys: UsedKeys,
+    /// Messages of the app itself. They are shown like answers of the game.
+    said: Vec<Event>,
     pub log: VecDeque<String>,
 }
 
 impl Session {
     /// `wake` is called whenever the game sent something. Without a folder there is nothing to connect to.
     pub fn new(game: Game, mod_folder: Option<PathBuf>, wake: impl Fn() + Send + 'static) -> Self {
+        let (kits, problem) = mod_folder.as_deref().map(Kits::load).unwrap_or_default();
         Self {
             game,
+            kits,
+            used_keys: mod_folder.as_deref().map(UsedKeys::load).unwrap_or_default(),
+            said: problem.map(|text| Event::Answer { ok: false, text }).into_iter().collect(),
             link: mod_folder.map(|folder| Link::new(folder, wake)),
             state: GameState::default(),
             catalog: Catalog::load(game),
@@ -122,6 +131,40 @@ impl Session {
         self.send(&details);
     }
 
+    fn say(&mut self, ok: bool, text: impl Into<String>) {
+        self.said.push(Event::Answer { ok, text: text.into() });
+    }
+
+    pub fn save_kits(&mut self) {
+        match self.kits.save() {
+            // The mod reads the file again.
+            Ok(()) => self.send(&json!({ "type": "kits" })),
+            Err(error) => self.say(false, error),
+        }
+    }
+
+    pub fn give_kit(&mut self, index: usize) {
+        if let Some(kit) = self.kits.list.get(index).and_then(|kit| serde_json::to_value(kit).ok()) {
+            self.ask("give", kit);
+        }
+    }
+
+    /// Put items into a kit, or into a new one.
+    pub fn add_to_kit(&mut self, index: Option<usize>, items: Vec<KitItem>) {
+        let index = index.unwrap_or_else(|| self.kits.create());
+        let Some(kit) = self.kits.list.get_mut(index) else {
+            return;
+        };
+        let what = match &items[..] {
+            [item] => self.catalog.find(&item.name).map_or(item.name.clone(), |item| item.title.clone()),
+            _ => format!("{} items", items.len()),
+        };
+        kit.add(items);
+        let text = format!("Added {what} to {}", kit.name);
+        self.say(true, text);
+        self.save_kits();
+    }
+
     fn send(&mut self, message: &Value) {
         if let Some(link) = &mut self.link {
             link.send(message);
@@ -130,7 +173,7 @@ impl Session {
 
     /// Take in everything the game sent since the last time.
     pub fn read(&mut self) -> Vec<Event> {
-        let mut events = Vec::new();
+        let mut events = std::mem::take(&mut self.said);
         while let Some(event) = self.link.as_mut().and_then(Link::poll) {
             match event {
                 LinkEvent::Connected(_) => {}
@@ -167,6 +210,7 @@ impl Session {
                     return Some(Event::NewCatalog);
                 }
             }
+            Some("keys") => self.used_keys = serde_json::from_value(message).unwrap_or_default(),
             Some("bag") => self.bag = serde_json::from_value(message["items"].take()).unwrap_or_default(),
             Some("done") => return Some(Event::Answer { ok: message["ok"].as_bool().unwrap_or_default(), text: text("text") }),
             Some("log") => {

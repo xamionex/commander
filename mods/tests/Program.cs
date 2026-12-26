@@ -21,6 +21,7 @@ namespace Commander
             Json();
             Requests();
             Reports();
+            KeySettings();
             SaveCopies();
             Console.WriteLine(_failed == 0 ? "Everything works" : _failed + " failed");
             return _failed == 0 ? 0 : 1;
@@ -65,6 +66,16 @@ namespace Commander
                 == "Gave 2 different items. Not everything worked: Key (you already have it)");
             var many = Enumerable.Range(1, 6).Select(i => ("K" + i, 1, new Given { Why = "x" })).ToArray();
             Check("a long list is cut", Report(many) == "refused: Nothing was given. K1 (x), K2 (x), K3 (x), K4 (x) and 2 more");
+        }
+
+        private static void KeySettings()
+        {
+            var keys = new HashSet<string> { "LeftShift", "LeftControl", "T", "F4", "Left" };
+            string Read(string value, bool aboutKeys = true) { return KeySetting.Parse(value, aboutKeys, keys.Contains); }
+            Check("a single key is found", Read("F4") == "F4" && Read("|F4|-28|-17|1", false) == "F4" && Read("None|T|0|0") == "T");
+            Check("combinations are no single key", Read("LeftControl + T") == "" && Read("LeftShift|T|-28|-17|1") == "");
+            Check("a setting that is off has no key", Read("") == "" && Read("None") == "" && Read("|F4|-28|-17|0") == "");
+            Check("other settings are no keys", Read("fast") == null && Read("Left", false) == null && Read("a|b|c|d") == null);
         }
 
         private static void SaveCopies()

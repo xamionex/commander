@@ -33,6 +33,14 @@ pub struct Item {
 }
 
 impl Item {
+    pub fn limit_count(&self, count: u32) -> u32 {
+        count.clamp(1, self.most.max(1))
+    }
+
+    pub fn limit_level(&self, level: u32) -> u32 {
+        level.min(self.last_level).max(self.first_level)
+    }
+
     fn matches(&self, search: &str, group: &str) -> bool {
         [&self.title, &self.name, group].iter().any(|text| text.to_lowercase().contains(search))
     }

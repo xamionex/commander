@@ -5,7 +5,7 @@ use crate::icons::Icons;
 use crate::mods::{self, ModState};
 use crate::session::{Event, Session};
 use crate::steam;
-use crate::tabs::{bag::BagTab, items::ItemsTab};
+use crate::tabs::{bag::BagTab, items::ItemsTab, kits::KitsTab};
 use crate::update::APP;
 use egui::{Color32, RichText};
 use sas_parser::Game;
@@ -24,9 +24,10 @@ enum Tab {
     #[default]
     Items,
     Bag,
+    Kits,
 }
 
-const TABS: [(Tab, &str); 2] = [(Tab::Items, "Items"), (Tab::Bag, "Bag")];
+const TABS: [(Tab, &str); 3] = [(Tab::Items, "Items"), (Tab::Bag, "Bag"), (Tab::Kits, "Kits")];
 
 pub struct CommanderApp {
     config: Config,
@@ -36,6 +37,7 @@ pub struct CommanderApp {
     tab: Tab,
     items: ItemsTab,
     bag: BagTab,
+    kits: KitsTab,
     /// The last answer of the game and until when it is shown.
     answer: Option<(bool, String, f64)>,
     installed: ModState,
@@ -71,6 +73,7 @@ impl CommanderApp {
             tab: Tab::default(),
             items: ItemsTab::default(),
             bag: BagTab::default(),
+            kits: KitsTab::default(),
             answer: None,
             installed: ModState::default(),
             next_mod_check: 0.0,
@@ -94,6 +97,7 @@ impl CommanderApp {
         let wake = ctx.clone();
         self.session = Session::new(game, folder.map(|folder| mods::config_folder(&folder)), move || wake.request_repaint());
         self.answer = None;
+        self.kits = KitsTab::default();
         self.forget_choices();
     }
 
@@ -332,6 +336,7 @@ impl eframe::App for CommanderApp {
             match self.tab {
                 Tab::Items => self.items.ui(ui, &mut self.session, &self.icons),
                 Tab::Bag => self.bag.ui(ui, &mut self.session, &self.icons),
+                Tab::Kits => self.kits.ui(ui, &mut self.session, &self.icons),
             }
         });
         let response = show_theme_window(ui.ctx(), &mut self.theme_open, &mut self.theme, &mut self.theme_editor);

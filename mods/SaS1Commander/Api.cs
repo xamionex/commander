@@ -1,4 +1,5 @@
 global using Microsoft.Xna.Framework;
+global using Microsoft.Xna.Framework.Input;
 global using ProjectTower.character;
 global using ProjectTower.player;
 using System;
@@ -7,8 +8,8 @@ using System.IO;
 using System.Text;
 using HarmonyLib;
 using MapEdit;
-using Microsoft.Xna.Framework.Input;
 using ProjectTower;
+using ProjectTower.config;
 using ProjectTower.game;
 using ProjectTower.gamestate;
 using ProjectTower.hud;
@@ -73,7 +74,12 @@ namespace Commander
 
         public static string SaveFile(Player player) { return player.dataIdx < 0 ? null : Path.Combine(SaveFolder(), "dat" + player.dataIdx + ".slv"); }
 
-        public static bool KeyDown(string key) { return Enum.TryParse(key, true, out Keys k) && GameStateManager.activeFocus && Keyboard.GetState().IsKeyDown(k); }
+        public static bool IsKey(string name) { return Enum.IsDefined(typeof(Keys), name); }
+        public static bool KeyDown(string name) { return GameStateManager.activeFocus && Keyboard.GetState().IsKeyDown((Keys)Enum.Parse(typeof(Keys), name)); }
+
+        /// <summary>The keys of the main player, as set in the options.</summary>
+        public static InputMapping[] Controls { get { return InputMgr.inputProfile[0].inputMapping; } }
+        public static string ControlName(string name) { return name; }
 
         public static void DrawLines(string[] lines)
         {

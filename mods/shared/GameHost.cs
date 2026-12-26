@@ -29,7 +29,7 @@ namespace Commander
     /// </summary>
     internal sealed class GameHost
     {
-        private const double ReportSeconds = 0.1;
+        private const double ReportSeconds = 0.1, KeyCheckSeconds = 5;
         private const int MaxMessages = 6, MaxShown = 80;
 
         public static GameHost Instance;
@@ -42,13 +42,15 @@ namespace Commander
         private readonly HashSet<int> _copied = new HashSet<int>();
         private readonly ItemGiver _items;
         private readonly BagKeeper _bag;
+        private readonly KitKeeper _kits;
+        private readonly UsedKeys _usedKeys;
         /// <summary>The player that the app shows. Kits given with a key go to them too.</summary>
         private int _watched = -1;
         private bool _inWorld;
         /// <summary>An app has connected and does not know the items yet.</summary>
         private bool _newApp;
         private string _sentState;
-        private double _nextReport;
+        private double _nextReport, _nextKeyCheck;
 
         public GameHost(string folder, Action<string> log)
         {
@@ -56,12 +58,15 @@ namespace Commander
             _log = log;
             _items = new ItemGiver(this);
             _bag = new BagKeeper(this, _items);
+            _kits = new KitKeeper(this, Path.Combine(folder, "kits.json"));
+            _usedKeys = new UsedKeys(this, Path.Combine(folder, "keys.json"));
             _commands["give"] = _items.Give;
             _commands["change"] = _bag.Change;
             _commands["take"] = _bag.Take;
             Directory.CreateDirectory(folder);
             Link = new LiveLink(Path.Combine(folder, "link.json"), log);
             Link.Start();
+            _kits.Load();
         }
 
         /// <summary>Called on every frame, also in menus.</summary>
@@ -72,11 +77,16 @@ namespace Commander
             if (!_inWorld && inWorld) EnterWorld();
             _inWorld = inWorld;
             for (var message = Link.Receive(); message != null; message = Link.Receive()) OnMessage(message);
+            _kits.Update(Watched);
             if (Now < _nextReport) return;
             _nextReport = Now + ReportSeconds;
             SendState(false);
-            if (_newApp && Api.Ready) SendItems();
-            if (!_newApp && Link.Connected) _bag.Send(Watched);
+            if (!Api.Ready) return;
+            if (_newApp) SendLists();
+            else if (Link.Connected) _bag.Send(Watched);
+            if (Now < _nextKeyCheck) return;
+            _nextKeyCheck = Now + KeyCheckSeconds;
+            _usedKeys.Send(false);
         }
 
         private Person Watched
@@ -94,10 +104,11 @@ namespace Commander
             if (Link.Connected && !_newApp) _items.Send(false);
         }
 
-        private void SendItems()
+        private void SendLists()
         {
             _newApp = false;
             _items.Send(true);
+            _usedKeys.Send(true);
             _bag.Forget();
         }
 
@@ -117,6 +128,7 @@ namespace Commander
                     _newApp = true;
                     break;
                 case "watch": _watched = request.Whole("player", 0, 3); break;
+                case "kits": _kits.Load(); break;
                 case "do":
                     bool done = Do(request.Text("what"), request.Whole("player", 0, 3), request, out string answer);
                     Link.Send(JsonWriter.Obj("type", "done", "id", request.Number("id", 0, int.MaxValue), "ok", done, "text", answer));

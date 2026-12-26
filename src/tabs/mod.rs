@@ -2,10 +2,12 @@
 
 pub mod bag;
 pub mod items;
+pub mod kits;
 
 use crate::catalog::{Catalog, Item, kind_title};
 use crate::grid;
 use crate::icons::Icons;
+use crate::kits::{KitItem, Kits};
 use crate::session::Session;
 use egui::{RichText, Ui, vec2};
 use sas_parser::Game;
@@ -77,6 +79,17 @@ fn details(ui: &mut Ui, items: &[&Item]) {
     }
 }
 
+/// Every copy of gear is a thing of its own, so an amount like 99 is only meant for items that stack.
+/// Next to items that stack, gear comes once.
+fn amount_is_for(items: &[&Item], item: &Item) -> bool {
+    item.stacks || !items.iter().any(|item| item.stacks)
+}
+
+/// The highest amount for the chosen items.
+fn most_of(items: &[&Item]) -> u32 {
+    items.iter().filter(|item| amount_is_for(items, item)).map(|item| item.most).max().unwrap_or(1).max(1)
+}
+
 /// Returns whether the user changed the amount.
 fn amount_field(ui: &mut Ui, amount: &mut u32, most: u32, why_off: &str) -> bool {
     let before = *amount;
@@ -102,7 +115,8 @@ fn level_field(ui: &mut Ui, level: &mut u32, items: &[&Item]) -> bool {
     let word = if items.iter().all(|item| is_artifact(item)) { "Tier" } else { "Level" };
     let mut changed = false;
     row(ui, word, |ui| {
-        let slider = ui.add_enabled(last > 0, egui::Slider::new(level, first..=last)).on_disabled_hover_text("This has no levels");
+        // A slider without any room would have its knob in the middle.
+        let slider = ui.add_enabled(last > 0, egui::Slider::new(level, first..=last.max(1))).on_disabled_hover_text("This has no levels");
         changed = slider.changed();
         if items.len() > 1 {
             slider.on_hover_text("Each item stops at its own lowest and highest level");
@@ -141,6 +155,22 @@ fn button_row<const N: usize>(ui: &mut Ui, mut button: impl FnMut(&mut Ui, usize
     });
 }
 
+/// A menu to put the chosen items into a kit. Returns its place in the list, or none for a new kit, and the items.
+fn add_to_kit(ui: &mut Ui, kits: &Kits, items: impl Fn() -> Vec<KitItem>) -> Option<(Option<usize>, Vec<KitItem>)> {
+    let mut chosen = None;
+    ui.menu_button("Add to kit", |ui| {
+        for (index, kit) in kits.list.iter().enumerate() {
+            if ui.button(&kit.name).clicked() {
+                chosen = Some(Some(index));
+            }
+        }
+        if ui.button("New kit").clicked() {
+            chosen = Some(None);
+        }
+    });
+    chosen.map(|kit| (kit, items()))
+}
+
 /// Below the buttons, the reason why they are off.
 fn why_off(ui: &mut Ui, session: &Session) {
     if let Some(reason) = session.why_not() {
@@ -150,4 +180,20 @@ fn why_off(ui: &mut Ui, session: &Session) {
 
 fn center_text(ui: &mut Ui, text: &str) {
     ui.centered_and_justified(|ui| ui.label(RichText::new(text).weak()));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gear_comes_once_next_to_items_that_stack() {
+        let bomb = Item { stacks: true, most: 999, ..Default::default() };
+        let sword = Item { most: 99, ..Default::default() };
+        assert_eq!(most_of(&[&sword]), 99);
+        assert_eq!(most_of(&[&sword, &bomb]), 999);
+        assert!(amount_is_for(&[&sword], &sword));
+        assert!(!amount_is_for(&[&sword, &bomb], &sword));
+        assert!(amount_is_for(&[&sword, &bomb], &bomb));
+    }
 }

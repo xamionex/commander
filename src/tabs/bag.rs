@@ -1,9 +1,10 @@
 //! What the player carries and has in storage, to change or remove it.
 
-use super::{Filter, SIDE, amount_field, button_row, center_text, details, header, is_artifact, level_field, nothing_chosen, why_off, wish_button};
+use super::{Filter, SIDE, add_to_kit, amount_field, button_row, center_text, details, header, is_artifact, level_field, nothing_chosen, why_off, wish_button};
 use crate::catalog::Item;
 use crate::grid::{self, Section, Selection, Tile};
 use crate::icons::Icons;
+use crate::kits::KitItem;
 use crate::session::{BagItem, Session};
 use egui::{RichText, Ui};
 use sas_parser::Game;
@@ -135,6 +136,7 @@ impl BagTab {
             }
         }
         why_off(ui, session);
+        let kit = add_to_kit(ui, &session.kits, || places.iter().map(|place| KitItem { name: place.name.clone(), count: place.count.max(1), level: place.level }).collect());
         if removable < places.len() {
             ui.label(if places.len() == 1 { "You are wearing this, so it can't be removed." } else { "What you are wearing can't be removed." });
         }
@@ -142,6 +144,9 @@ impl BagTab {
             ui.label("Another tier also rolls new values for an artifact.");
         }
         details(ui, &items);
+        if let Some((kit, items)) = kit {
+            session.add_to_kit(kit, items);
+        }
         match wish {
             Some("change") => session.ask("change", json!({ "items": self.changes(&places) })),
             Some(what) => {

@@ -72,7 +72,9 @@ namespace Commander
             }
             if (!report.Any) throw new Refusal(report.ToString());
             Items.Refresh(person);
-            if (!show) _host.Show("Commander: " + report.Short, 4);
+            // Kits have a name. It also tells the player that the key worked.
+            var name = request.Text("name");
+            if (name != "" || !show) _host.Show((name == "" ? "Commander" : name) + ": " + report.Short, 4);
             return report.ToString();
         }
     }

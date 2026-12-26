@@ -1,13 +1,14 @@
 //! Every item of the game, to choose some and give them to the player.
 
-use super::{Filter, SIDE, amount_field, button_row, center_text, details, header, level_field, nothing_chosen, why_off, wish_button};
+use super::{Filter, SIDE, add_to_kit, amount_field, amount_is_for, button_row, center_text, details, header, level_field, most_of, nothing_chosen, why_off, wish_button};
 use crate::catalog::Item;
 use crate::grid::{self, Section, Selection, Tile};
 use crate::icons::Icons;
+use crate::kits::KitItem;
 use crate::session::Session;
 use egui::Ui;
 use sas_parser::Game;
-use serde_json::{Value, json};
+use serde_json::json;
 
 pub struct ItemsTab {
     filter: Filter,
@@ -17,11 +18,14 @@ pub struct ItemsTab {
     count: u32,
     level: u32,
     store: bool,
+    /// Amount of the gear that is chosen now. It starts at 1 again for every other choice.
+    gear: Vec<usize>,
+    gear_count: u32,
 }
 
 impl Default for ItemsTab {
     fn default() -> Self {
-        Self { filter: Filter::default(), selection: Selection::default(), count: 1, level: 0, store: false }
+        Self { filter: Filter::default(), selection: Selection::default(), count: 1, level: 0, store: false, gear: Vec::new(), gear_count: 1 }
     }
 }
 
@@ -57,7 +61,12 @@ impl ItemsTab {
     }
 
     fn side(&mut self, ui: &mut Ui, session: &mut Session, icons: &Icons) {
-        let items: Vec<&Item> = self.selection.sorted().into_iter().filter_map(|i| session.catalog.items.get(i)).collect();
+        let chosen = self.selection.sorted();
+        let items: Vec<&Item> = chosen.iter().filter_map(|&i| session.catalog.items.get(i)).collect();
+        if chosen != self.gear {
+            self.gear = chosen;
+            self.gear_count = 1;
+        }
         if items.is_empty() {
             nothing_chosen(ui);
             return;
@@ -65,10 +74,11 @@ impl ItemsTab {
         header(ui, icons, &session.catalog, &items);
         ui.separator();
 
-        let most = items.iter().map(|item| item.most).max().unwrap_or(1).max(1);
-        let mut count = self.count.min(most);
+        let most = most_of(&items);
+        let wanted = if items.iter().any(|item| item.stacks) { &mut self.count } else { &mut self.gear_count };
+        let mut count = (*wanted).min(most);
         if amount_field(ui, &mut count, most, "You can only have one of this") {
-            self.count = count;
+            *wanted = count;
         }
         let (first, last) = limits(&items);
         let mut level = self.level.clamp(first, last);
@@ -84,6 +94,8 @@ impl ItemsTab {
         let text = if items.len() == 1 { "Give".to_string() } else { format!("Give {} items", items.len()) };
         button_row::<1>(ui, |ui, _| give = wish_button(ui, session, true, &text));
         why_off(ui, session);
+        let wishes = || items.iter().map(|item| wish(item, if amount_is_for(&items, item) { count } else { 1 }, level)).collect::<Vec<_>>();
+        let kit = add_to_kit(ui, &session.kits, wishes);
         if let [item] = items[..]
             && session.why_not().is_none()
         {
@@ -95,8 +107,11 @@ impl ItemsTab {
         }
         details(ui, &items);
         if give {
-            let wishes: Vec<_> = items.iter().map(|item| wish(item, count, level)).collect();
+            let wishes = wishes();
             session.ask("give", json!({ "store": self.store, "items": wishes }));
+        }
+        if let Some((kit, wishes)) = kit {
+            session.add_to_kit(kit, wishes);
         }
     }
 }
@@ -107,8 +122,8 @@ fn limits(items: &[&Item]) -> (u32, u32) {
     (if let [item] = items { item.first_level.min(last) } else { 0 }, last)
 }
 
-fn wish(item: &Item, count: u32, level: u32) -> Value {
-    json!({ "name": item.name, "count": count.clamp(1, item.most.max(1)), "level": level.min(item.last_level).max(item.first_level) })
+fn wish(item: &Item, count: u32, level: u32) -> KitItem {
+    KitItem { name: item.name.clone(), count: item.limit_count(count), level: item.limit_level(level) }
 }
 
 #[cfg(test)]
@@ -118,10 +133,10 @@ mod tests {
     #[test]
     fn wishes_stay_in_the_limits_of_the_item() {
         let item = Item { name: "axe".into(), most: 99, first_level: 2, last_level: 10, ..Default::default() };
-        assert_eq!(wish(&item, 500, 0), json!({ "name": "axe", "count": 99, "level": 2 }));
-        assert_eq!(wish(&item, 0, 40), json!({ "name": "axe", "count": 1, "level": 10 }));
+        assert_eq!(wish(&item, 500, 0), KitItem { name: "axe".into(), count: 99, level: 2 });
+        assert_eq!(wish(&item, 0, 40), KitItem { name: "axe".into(), count: 1, level: 10 });
         let key = Item { name: "key".into(), most: 1, ..Default::default() };
-        assert_eq!(wish(&key, 5, 5), json!({ "name": "key", "count": 1, "level": 0 }));
+        assert_eq!(wish(&key, 5, 5), KitItem { name: "key".into(), count: 1, level: 0 });
     }
 
     #[test]

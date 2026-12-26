@@ -8,6 +8,7 @@ using System.Text;
 using HarmonyLib;
 using Menumancer.hud;
 using ProjectMage;
+using ProjectMage.config;
 using ProjectMage.gamestate;
 using ProjectMage.gamestate.outro;
 using ProjectMage.gamestate.outro.credits;
@@ -74,7 +75,13 @@ namespace Commander
             return slot < 0 ? null : Path.Combine(StorageJob.GetSaveDir(), "dat" + slot + ".slv");
         }
 
-        public static bool KeyDown(string key) { return Enum.TryParse(key, true, out Keys k) && Game1.Instance.IsActive && Keyboard.GetState().IsKeyDown(k); }
+        public static bool IsKey(string name) { return Enum.IsDefined(typeof(Keys), name); }
+        public static bool KeyDown(string name) { return Game1.Instance.IsActive && Keyboard.GetState().IsKeyDown((Keys)Enum.Parse(typeof(Keys), name)); }
+
+        /// <summary>The keys of the first player, as set in the options.</summary>
+        public static InputMapping[] Controls { get { return PlayerMgr.player[0].inputProfile.inputMapping; } }
+        /// <summary>The game still uses the name from Salt and Sanctuary for this one.</summary>
+        public static string ControlName(string name) { return name == "switch_loadout" ? "ranged" : name; }
 
         public static void DrawLines(string[] lines)
         {
