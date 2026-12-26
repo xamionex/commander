@@ -1,9 +1,11 @@
 //! The window: games and status at the top, one tab per kind of wish, messages at the bottom.
 
 use crate::config::Config;
+use crate::icons::Icons;
 use crate::mods::{self, ModState};
-use crate::session::{Answer, Session};
+use crate::session::{Event, Session};
 use crate::steam;
+use crate::tabs::{bag::BagTab, items::ItemsTab};
 use crate::update::APP;
 use egui::{Color32, RichText};
 use sas_parser::Game;
@@ -14,11 +16,28 @@ const GOOD: Color32 = Color32::from_rgb(90, 190, 90);
 const MOD_CHECK: f64 = 2.0;
 /// Space the buttons on the right of the top bar need. With less they get their own row, so they never cover the status.
 const RIGHT_WIDTH: f32 = 430.0;
+/// How long an answer of the game stays, in seconds.
+const ANSWER_TIME: f64 = 10.0;
+
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Tab {
+    #[default]
+    Items,
+    Bag,
+}
+
+const TABS: [(Tab, &str); 2] = [(Tab::Items, "Items"), (Tab::Bag, "Bag")];
 
 pub struct CommanderApp {
     config: Config,
     game: Game,
     session: Session,
+    icons: Icons,
+    tab: Tab,
+    items: ItemsTab,
+    bag: BagTab,
+    /// The last answer of the game and until when it is shown.
+    answer: Option<(bool, String, f64)>,
     installed: ModState,
     next_mod_check: f64,
     updates: Updates,
@@ -47,7 +66,12 @@ impl CommanderApp {
             theme: config.theme.clone().unwrap_or_else(Theme::dark),
             config,
             game,
-            session: Session::default(),
+            session: Session::new(game, None, || {}),
+            icons: Icons::default(),
+            tab: Tab::default(),
+            items: ItemsTab::default(),
+            bag: BagTab::default(),
+            answer: None,
             installed: ModState::default(),
             next_mod_check: 0.0,
             updates,
@@ -65,13 +89,18 @@ impl CommanderApp {
         self.config.sas1_open = game == Game::Sas1;
         self.save_config();
         self.check_mods();
-        self.session = match self.config.game_folder(game) {
-            Some(folder) => {
-                let ctx = ctx.clone();
-                Session::new(mods::config_folder(folder), move || ctx.request_repaint())
-            }
-            None => Session::default(),
-        };
+        let folder = self.config.game_folder(game).cloned();
+        self.icons = folder.as_ref().map(|folder| Icons::load(game, folder, ctx)).unwrap_or_default();
+        let wake = ctx.clone();
+        self.session = Session::new(game, folder.map(|folder| mods::config_folder(&folder)), move || wake.request_repaint());
+        self.answer = None;
+        self.forget_choices();
+    }
+
+    /// Choices in the tabs are positions in lists that are different now.
+    fn forget_choices(&mut self) {
+        self.items.forget();
+        self.bag.forget();
     }
 
     /// See whether the mod is there, and update old ones in both games.
@@ -114,12 +143,12 @@ impl CommanderApp {
         }
     }
 
-    fn show_answer(&mut self, answer: Answer) {
-        if answer.ok {
-            self.message = None;
-            self.note = Some(answer.text);
-        } else {
-            self.message = Some(answer.text);
+    fn read_game(&mut self, now: f64) {
+        for event in self.session.read() {
+            match event {
+                Event::Answer { ok, text } => self.answer = Some((ok, text, now + ANSWER_TIME)),
+                Event::NewCatalog => self.forget_choices(),
+            }
         }
     }
 
@@ -145,6 +174,7 @@ impl CommanderApp {
         }
         match (self.session.why_not(), self.session.player()) {
             (Some(reason), _) => (warn, reason.into()),
+            (None, Some(_)) if self.session.state.players.len() > 1 => (GOOD, "Give to".into()),
             (None, Some(player)) => (GOOD, format!("Playing as {}", player.name)),
             (None, None) => (GOOD, "Connected".into()),
         }
@@ -160,6 +190,7 @@ impl CommanderApp {
             ui.separator();
             let (color, status) = self.status(ui.visuals());
             ui.label(RichText::new(status).color(color));
+            self.player_choice(ui);
             if !self.session.connected() {
                 match self.installed {
                     ModState::NoBepInEx => {
@@ -181,6 +212,20 @@ impl CommanderApp {
         });
         if !fits.inner {
             ui.horizontal(|ui| self.right_buttons(ui));
+        }
+    }
+
+    /// With two players on one PC, everything goes to the one chosen here.
+    fn player_choice(&mut self, ui: &mut egui::Ui) {
+        if self.session.state.players.len() < 2 {
+            return;
+        }
+        let chosen = self.session.player().map(|player| player.id);
+        for player in self.session.state.players.clone() {
+            if ui.selectable_label(chosen == Some(player.id), &player.name).clicked() {
+                self.session.choose_player(player.id);
+                self.bag.forget();
+            }
         }
     }
 
@@ -225,6 +270,14 @@ impl CommanderApp {
                 }
             });
         }
+        let now = ui.input(|i| i.time);
+        match &self.answer {
+            Some((ok, text, until)) if now < *until => {
+                ui.colored_label(if *ok { GOOD } else { ui.visuals().warn_fg_color }, text);
+                ui.ctx().request_repaint_after_secs((until - now) as f32);
+            }
+            _ => self.answer = None,
+        }
         if let Some(note) = self.note.clone() {
             ui.horizontal(|ui| {
                 ui.label(note);
@@ -249,9 +302,8 @@ impl CommanderApp {
 impl eframe::App for CommanderApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let now = ui.input(|i| i.time);
-        for answer in self.session.read() {
-            self.show_answer(answer);
-        }
+        self.read_game(now);
+        self.icons.update();
         if matches!(self.installed, ModState::NoBepInEx | ModState::Missing) && now >= self.next_mod_check {
             self.next_mod_check = now + MOD_CHECK;
             self.check_mods();
@@ -269,6 +321,17 @@ impl eframe::App for CommanderApp {
         egui::CentralPanel::default().show(ui, |ui| {
             if self.config.game_folder(self.game).is_none() {
                 ui.centered_and_justified(|ui| ui.label(format!("{} was not found. Choose its folder at the top right.", self.game.label())));
+                return;
+            }
+            ui.horizontal(|ui| {
+                for (tab, name) in TABS {
+                    ui.selectable_value(&mut self.tab, tab, RichText::new(name).size(15.0));
+                }
+            });
+            ui.separator();
+            match self.tab {
+                Tab::Items => self.items.ui(ui, &mut self.session, &self.icons),
+                Tab::Bag => self.bag.ui(ui, &mut self.session, &self.icons),
             }
         });
         let response = show_theme_window(ui.ctx(), &mut self.theme_open, &mut self.theme, &mut self.theme_editor);

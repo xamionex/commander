@@ -1,11 +1,15 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod catalog;
 mod config;
+mod grid;
+mod icons;
 mod link;
 mod mods;
 mod session;
 mod steam;
+mod tabs;
 mod update;
 
 fn main() -> eframe::Result<()> {

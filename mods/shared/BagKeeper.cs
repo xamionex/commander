@@ -37,21 +37,24 @@ namespace Commander
             _host.Link.Send(JsonWriter.Obj("type", "bag", "player", person.Id, "items", items));
         }
 
-        /// <summary>Set the amount and level of one item.</summary>
+        /// <summary>Set the amount or level of items. Levels stop at the highest one of each item.</summary>
         public string Change(Person person, Request request)
         {
-            var item = Find(person, request) ?? throw new Refusal("This item is not there anymore");
-            var kind = _items.Find(item.Name);
-            int count = request.Has("count") ? request.Whole("count", 0, item.Most) : item.Count;
-            int level = request.Has("level") ? kind.LimitLevel(request.Whole("level", 0, int.MaxValue)) : item.Level;
-            if (count == 0 && item.Worn) throw new Refusal(kind.Title + " can't be removed while it is worn");
-            Items.Change(person, item, count, level);
+            var changed = new List<string>();
+            foreach (var wish in request.List("items"))
+            {
+                var item = Find(person, wish);
+                if (item == null) continue;
+                var kind = _items.Find(item.Name);
+                int count = wish.Has("count") ? wish.Whole("count", 1, item.Most) : item.Count;
+                int level = wish.Has("level") ? kind.LimitLevel(wish.Whole("level", 0, int.MaxValue)) : item.Level;
+                if (count == item.Count && level == item.Level) continue;
+                Items.Change(person, item, count, level);
+                changed.Add(kind.Title + (count == item.Count ? "" : ", amount " + count) + (level == item.Level ? "" : ", level " + level));
+            }
+            if (changed.Count == 0) throw new Refusal("Nothing was changed");
             Items.Refresh(person);
-            if (count == 0) return "Removed " + kind.Title;
-            var parts = new List<string>();
-            if (count != item.Count) parts.Add("there are " + count + " now");
-            if (level != item.Level) parts.Add("level " + level + " now");
-            return kind.Title + ": " + (parts.Count == 0 ? "nothing changed" : string.Join(", ", parts));
+            return "Changed " + (changed.Count == 1 ? changed[0] : changed.Count + " items");
         }
 
         /// <summary>Remove items. Things that the player wears stay.</summary>

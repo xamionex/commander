@@ -49,9 +49,12 @@ namespace Commander
             return "Gave " + what + (given.Stored > 0 ? ", " + given.Stored + " of them are in storage" : "") + (given.NewLevel > 0 ? ", now level " + given.NewLevel : "");
         }
 
+        /// <summary>Without the reasons, for the screen of the game.</summary>
+        public string Short { get { return _given.Count == 0 ? "Nothing was given" : _given.Count == 1 ? _given[0] : "Gave " + _given.Count + " different items"; } }
+
         public override string ToString()
         {
-            var text = _given.Count == 0 ? "Nothing was given" : _given.Count == 1 ? _given[0] : "Gave " + _given.Count + " different items";
+            var text = Short;
             if (_problems.Count == 0) return text;
             var more = _problems.Count - MostNames;
             return text + ". " + (_given.Count == 0 ? "" : "Not everything worked: ") + string.Join(", ", _problems.Take(MostNames)) + (more > 0 ? " and " + more + " more" : "");

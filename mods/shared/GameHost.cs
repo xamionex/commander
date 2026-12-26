@@ -30,7 +30,7 @@ namespace Commander
     internal sealed class GameHost
     {
         private const double ReportSeconds = 0.1;
-        private const int MaxMessages = 6;
+        private const int MaxMessages = 6, MaxShown = 80;
 
         public static GameHost Instance;
 
@@ -186,8 +186,9 @@ namespace Commander
         /// <summary>Show a line on the screen of the game.</summary>
         public void Show(string text, double seconds)
         {
-            // The game fonts only have these characters for sure.
-            text = new string(text.Take(200).Select(c => c >= ' ' && c <= '~' ? c : '?').ToArray());
+            // The game fonts only have these characters for sure, and more than this is wider than the screen.
+            text = new string(text.Select(c => c >= ' ' && c <= '~' ? c : '?').ToArray());
+            if (text.Length > MaxShown) text = text.Substring(0, MaxShown - 3) + "...";
             _messages.RemoveAll(m => m.Key == text);
             if (_messages.Count >= MaxMessages) _messages.RemoveAt(0);
             _messages.Add(new KeyValuePair<string, double>(text, Now + seconds));

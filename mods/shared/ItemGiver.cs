@@ -72,7 +72,7 @@ namespace Commander
             }
             if (!report.Any) throw new Refusal(report.ToString());
             Items.Refresh(person);
-            if (!show) _host.Show("Commander: " + report, 4);
+            if (!show) _host.Show("Commander: " + report.Short, 4);
             return report.ToString();
         }
     }

@@ -1,0 +1,153 @@
+//! One file per tab, and the parts that several tabs share.
+
+pub mod bag;
+pub mod items;
+
+use crate::catalog::{Catalog, Item, kind_title};
+use crate::grid;
+use crate::icons::Icons;
+use crate::session::Session;
+use egui::{RichText, Ui, vec2};
+use sas_parser::Game;
+
+/// Width of the panel on the right that shows what is chosen.
+const SIDE: f32 = 310.0;
+const PICTURE: f32 = 72.0;
+/// Space for the word before a field, so the fields stand below each other.
+const WORD: f32 = 52.0;
+
+/// Search box and category buttons above a grid of items.
+#[derive(Default)]
+pub struct Filter {
+    search: String,
+    kind: Option<i32>,
+}
+
+impl Filter {
+    fn ui(&mut self, ui: &mut Ui, game: Game, kinds: &[i32]) {
+        ui.horizontal_wrapped(|ui| {
+            ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("Search").desired_width(180.0));
+            if !self.search.is_empty() && ui.small_button("Clear").clicked() {
+                self.search.clear();
+            }
+            ui.selectable_value(&mut self.kind, None, "All");
+            for &kind in kinds {
+                ui.selectable_value(&mut self.kind, Some(kind), kind_title(game, kind));
+            }
+            ui.label(RichText::new("(?)").weak()).on_hover_text(grid::HELP);
+        });
+    }
+}
+
+/// Only artifacts go higher than any upgrade in the games. They have a tier instead of a level.
+fn is_artifact(item: &Item) -> bool {
+    item.last_level > 10
+}
+
+fn nothing_chosen(ui: &mut Ui) {
+    ui.label("Choose one or more items.");
+    ui.label(RichText::new(grid::HELP).weak());
+}
+
+/// Picture and name of what is chosen. The height is always the same, so the fields below never move.
+fn header(ui: &mut Ui, icons: &Icons, catalog: &Catalog, items: &[&Item]) {
+    let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), PICTURE), egui::Sense::hover());
+    let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(area).layout(egui::Layout::left_to_right(egui::Align::Min)));
+    let [item] = items else {
+        ui.label(RichText::new(format!("{} items chosen", items.len())).strong().size(16.0));
+        return;
+    };
+    let (rect, _) = ui.allocate_exact_size(vec2(PICTURE, PICTURE), egui::Sense::hover());
+    icons.paint(&ui, rect, item.image);
+    ui.vertical(|ui| {
+        ui.label(RichText::new(&item.title).strong().size(16.0));
+        ui.label(RichText::new(catalog.group_of(&item.name)).weak());
+    });
+}
+
+/// What the game writes about an item, or the names of all chosen ones. It takes the space that is left.
+fn details(ui: &mut Ui, items: &[&Item]) {
+    let text = match items {
+        [item] => item.about.trim().to_string(),
+        _ => items.iter().map(|item| item.title.as_str()).collect::<Vec<_>>().join(", "),
+    };
+    if !text.is_empty() {
+        ui.separator();
+        egui::ScrollArea::vertical().id_salt("details").auto_shrink([false, true]).show(ui, |ui| ui.label(text));
+    }
+}
+
+/// Returns whether the user changed the amount.
+fn amount_field(ui: &mut Ui, amount: &mut u32, most: u32, why_off: &str) -> bool {
+    let before = *amount;
+    row(ui, "Amount", |ui| {
+        ui.add_enabled_ui(most > 1, |ui| {
+            ui.add(egui::DragValue::new(amount).range(1..=most.max(1)).speed(0.2)).on_disabled_hover_text(why_off);
+            if ui.add_enabled(most >= 10, egui::Button::new("+10")).clicked() {
+                // From the usual 1 this goes to round numbers.
+                *amount = if *amount < 10 { 10 } else { (*amount + 10).min(most) };
+            }
+            if ui.button("Max").on_hover_text(most.to_string()).clicked() {
+                *amount = most;
+            }
+        });
+    });
+    *amount != before
+}
+
+/// Returns whether the user changed the level.
+fn level_field(ui: &mut Ui, level: &mut u32, items: &[&Item]) -> bool {
+    let last = items.iter().map(|item| item.last_level).max().unwrap_or(0);
+    let first = if let [item] = items { item.first_level } else { 0 };
+    let word = if items.iter().all(|item| is_artifact(item)) { "Tier" } else { "Level" };
+    let mut changed = false;
+    row(ui, word, |ui| {
+        let slider = ui.add_enabled(last > 0, egui::Slider::new(level, first..=last)).on_disabled_hover_text("This has no levels");
+        changed = slider.changed();
+        if items.len() > 1 {
+            slider.on_hover_text("Each item stops at its own lowest and highest level");
+        }
+    });
+    changed
+}
+
+fn row(ui: &mut Ui, word: &str, fields: impl FnOnce(&mut Ui)) {
+    ui.horizontal(|ui| {
+        ui.scope(|ui| {
+            ui.set_width(WORD);
+            ui.label(word);
+        });
+        fields(ui);
+    });
+}
+
+/// A button for a wish to the game. It is off while nothing can be changed, and says why.
+fn wish_button(ui: &mut Ui, session: &Session, enabled: bool, text: impl Into<String>) -> bool {
+    let button = egui::Button::new(RichText::new(text).size(15.0)).min_size(vec2(0.0, 30.0));
+    let button = ui.add_enabled(enabled && session.why_not().is_none(), button);
+    match session.why_not() {
+        Some(reason) => button.on_disabled_hover_text(reason).clicked(),
+        None => button.clicked(),
+    }
+}
+
+/// Buttons next to each other that share the width of the panel.
+fn button_row<const N: usize>(ui: &mut Ui, mut button: impl FnMut(&mut Ui, usize)) {
+    ui.add_space(4.0);
+    ui.columns_const::<N, _>(|columns| {
+        for (index, column) in columns.iter_mut().enumerate() {
+            column.vertical_centered_justified(|ui| button(ui, index));
+        }
+    });
+}
+
+/// Below the buttons, the reason why they are off.
+fn why_off(ui: &mut Ui, session: &Session) {
+    if let Some(reason) = session.why_not() {
+        ui.label(RichText::new(reason).color(ui.visuals().warn_fg_color));
+    }
+}
+
+fn center_text(ui: &mut Ui, text: &str) {
+    ui.centered_and_justified(|ui| ui.label(RichText::new(text).weak()));
+}

@@ -1,0 +1,204 @@
+//! What the player carries and has in storage, to change or remove it.
+
+use super::{Filter, SIDE, amount_field, button_row, center_text, details, header, is_artifact, level_field, nothing_chosen, why_off, wish_button};
+use crate::catalog::Item;
+use crate::grid::{self, Section, Selection, Tile};
+use crate::icons::Icons;
+use crate::session::{BagItem, Session};
+use egui::{RichText, Ui};
+use sas_parser::Game;
+use serde_json::{Value, json};
+
+#[derive(Default)]
+pub struct BagTab {
+    filter: Filter,
+    /// Show the storage instead of the bag. Only Sacrifice has one.
+    storage: bool,
+    /// Places in the list of the game.
+    selection: Selection,
+    /// What was chosen when the fields below were filled.
+    edited: Vec<BagItem>,
+    count: u32,
+    level: u32,
+    /// Removing several things asks once more.
+    asking: bool,
+}
+
+impl BagTab {
+    pub fn forget(&mut self) {
+        self.selection.clear();
+        self.edited.clear();
+    }
+
+    pub fn ui(&mut self, ui: &mut Ui, session: &mut Session, icons: &Icons) {
+        if let Some(reason) = session.why_not().filter(|_| session.bag.is_empty()) {
+            center_text(ui, reason);
+            return;
+        }
+        if session.game == Game::Sas2 {
+            ui.horizontal(|ui| {
+                let before = self.storage;
+                ui.selectable_value(&mut self.storage, false, "Bag");
+                ui.selectable_value(&mut self.storage, true, "Storage");
+                if before != self.storage {
+                    self.forget();
+                }
+            });
+        } else {
+            self.storage = false;
+        }
+        self.filter.ui(ui, session.game, &session.catalog.kinds());
+        ui.add_space(4.0);
+        let storage = self.storage;
+        self.selection.keep(|slot| session.bag.iter().any(|item| item.slot == slot && item.stored == storage));
+        egui::Panel::right("chosen in bag").exact_size(SIDE).show(ui, |ui| self.side(ui, session, icons));
+        egui::CentralPanel::default().show(ui, |ui| {
+            let sections = self.sections(session);
+            if sections.is_empty() {
+                center_text(ui, "Nothing here.");
+            }
+            grid::show(ui, &sections, icons, &mut self.selection);
+        });
+    }
+
+    fn sections<'a>(&self, session: &'a Session) -> Vec<Section<'a>> {
+        let catalog = &session.catalog;
+        let tile = |place: &BagItem, item: &'a Item| Tile {
+            title: &item.title,
+            image: item.image,
+            count: place.count,
+            badge: (place.level > 0).then(|| if is_artifact(item) { format!("T{}", place.level) } else { format!("+{}", place.level) }),
+            note: match place {
+                BagItem { worn: true, .. } => Some("worn"),
+                BagItem { count: 0, .. } => Some("empty"),
+                _ => None,
+            },
+        };
+        catalog
+            .filter(&self.filter.search, self.filter.kind)
+            .into_iter()
+            .map(|(title, kinds)| {
+                let places = kinds.into_iter().flat_map(|i| {
+                    let item = &catalog.items[i];
+                    session.bag.iter().filter(move |place| place.name == item.name && place.stored == self.storage).map(move |place| (place.slot, tile(place, item)))
+                });
+                Section { title: title.to_string(), tiles: places.collect() }
+            })
+            .filter(|section| !section.tiles.is_empty())
+            .collect()
+    }
+
+    fn side(&mut self, ui: &mut Ui, session: &mut Session, icons: &Icons) {
+        let slots = self.selection.sorted();
+        let places: Vec<BagItem> = session.bag.iter().filter(|place| slots.contains(&place.slot) && session.catalog.find(&place.name).is_some()).cloned().collect();
+        let items: Vec<&Item> = places.iter().filter_map(|place| session.catalog.find(&place.name)).collect();
+        if items.is_empty() {
+            nothing_chosen(ui);
+            return;
+        }
+        // The game can change them too, for example when a flask is drunk.
+        if places != self.edited {
+            self.asking &= places.iter().map(|p| p.slot).eq(self.edited.iter().map(|p| p.slot));
+            self.count = places[0].count;
+            self.level = places.iter().map(|place| place.level).max().unwrap_or(0);
+            self.edited = places.clone();
+        }
+        header(ui, icons, &session.catalog, &items);
+        ui.separator();
+
+        let single = if let [place] = &places[..] { Some(place) } else { None };
+        let why_no_amount = if single.is_some() { "Every copy has its own place in the bag" } else { "Choose a single item to change its amount" };
+        amount_field(ui, &mut self.count, single.map_or(1, |place| place.most), why_no_amount);
+        level_field(ui, &mut self.level, &items);
+
+        let removable = places.iter().filter(|place| !place.worn).count();
+        let mut wish = None;
+        if self.asking {
+            ui.label(if removable == 1 { "Remove this for good?".to_string() } else { format!("Remove {removable} items for good?") });
+            button_row::<2>(ui, |ui, index| match index {
+                0 if wish_button(ui, session, removable > 0, "Yes, remove") => wish = Some("take"),
+                1 if ui.add(egui::Button::new(RichText::new("Cancel").size(15.0)).min_size(egui::vec2(0.0, 30.0))).clicked() => self.asking = false,
+                _ => {}
+            });
+        } else {
+            let mut remove = false;
+            button_row::<2>(ui, |ui, index| match index {
+                0 if wish_button(ui, session, !self.changes(&places).is_empty(), "Change") => wish = Some("change"),
+                1 => remove = wish_button(ui, session, removable > 0, "Remove"),
+                _ => {}
+            });
+            // A single item can be given again. Several are easy to choose by mistake, and no two artifacts are the same.
+            if remove && (places.len() > 1 || is_artifact(items[0])) {
+                self.asking = true;
+            } else if remove {
+                wish = Some("take");
+            }
+        }
+        why_off(ui, session);
+        if removable < places.len() {
+            ui.label(if places.len() == 1 { "You are wearing this, so it can't be removed." } else { "What you are wearing can't be removed." });
+        }
+        if items.iter().any(|item| is_artifact(item)) {
+            ui.label("Another tier also rolls new values for an artifact.");
+        }
+        details(ui, &items);
+        match wish {
+            Some("change") => session.ask("change", json!({ "items": self.changes(&places) })),
+            Some(what) => {
+                self.asking = false;
+                let places: Vec<_> = places.iter().map(|place| json!({ "slot": place.slot, "name": place.name })).collect();
+                session.ask(what, json!({ "items": places }));
+            }
+            None => {}
+        }
+    }
+
+    /// What the user changed in the fields, for every chosen place.
+    fn changes(&self, places: &[BagItem]) -> Vec<Value> {
+        let single = places.len() == 1;
+        let highest = places.iter().map(|place| place.level).max().unwrap_or(0);
+        // With several items the same level can still be a change for some of them.
+        let same_level = self.level == highest && places.iter().all(|place| place.level == highest);
+        let mut wishes = Vec::new();
+        for place in places {
+            let mut wish = json!({ "slot": place.slot, "name": place.name });
+            if single && self.count != place.count {
+                wish["count"] = json!(self.count);
+            }
+            if !same_level {
+                wish["level"] = json!(self.level);
+            }
+            if wish.as_object().is_some_and(|wish| wish.len() > 2) {
+                wishes.push(wish);
+            }
+        }
+        wishes
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tab(count: u32, level: u32) -> BagTab {
+        BagTab { count, level, ..Default::default() }
+    }
+
+    fn place(slot: usize, count: u32, level: u32) -> BagItem {
+        BagItem { slot, name: "axe".into(), count, level, most: 99, ..Default::default() }
+    }
+
+    #[test]
+    fn only_what_changed_is_sent() {
+        assert!(tab(5, 2).changes(&[place(0, 5, 2)]).is_empty());
+        assert_eq!(tab(6, 2).changes(&[place(0, 5, 2)]), [json!({ "slot": 0, "name": "axe", "count": 6 })]);
+        assert_eq!(tab(5, 3).changes(&[place(0, 5, 2)]), [json!({ "slot": 0, "name": "axe", "level": 3 })]);
+    }
+
+    #[test]
+    fn several_items_only_change_their_level() {
+        let places = [place(0, 5, 2), place(1, 1, 0)];
+        assert_eq!(tab(7, 2).changes(&places), [json!({ "slot": 0, "name": "axe", "level": 2 }), json!({ "slot": 1, "name": "axe", "level": 2 })]);
+        assert!(tab(7, 2).changes(&[place(0, 5, 2), place(1, 1, 2)]).is_empty());
+    }
+}
