@@ -92,8 +92,8 @@ impl ItemsTab {
 
         let mut give = false;
         let text = if items.len() == 1 { "Give".to_string() } else { format!("Give {} items", items.len()) };
-        button_row::<1>(ui, |ui, _| give = wish_button(ui, session, true, &text));
-        why_off(ui, session);
+        button_row::<1>(ui, |ui, _| give = wish_button(ui, session.why_not(), true, &text));
+        why_off(ui, session.why_not());
         let wishes = || items.iter().map(|item| wish(item, if amount_is_for(&items, item) { count } else { 1 }, level)).collect::<Vec<_>>();
         let kit = add_to_kit(ui, &session.kits, wishes);
         if let [item] = items[..]

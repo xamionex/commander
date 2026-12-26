@@ -4,10 +4,12 @@ use crate::catalog::{Catalog, Item};
 use crate::kits::{KitItem, Kits, UsedKeys};
 use crate::link::{Link, LinkEvent};
 use crate::mods;
+use crate::world::{Effect, Monster, Place, Spot};
 use sas_parser::Game;
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 
 const MAX_LOG: usize = 500;
@@ -27,6 +29,11 @@ pub struct GameState {
     pub version: String,
     /// Why nothing can be changed right now, empty when everything is fine.
     pub why_not: String,
+    /// Why only monsters or only traveling don't work, empty when they do.
+    pub why_no_monsters: String,
+    pub why_no_travel: String,
+    /// The area where the players are. Empty in Sanctuary, which is one big map.
+    pub area: String,
     pub players: Vec<Player>,
 }
 
@@ -50,6 +57,23 @@ pub enum Event {
     Answer { ok: bool, text: String },
     /// The list of items is another one now.
     NewCatalog,
+    /// Where the player stands, because the user wants to keep the spot.
+    Spot(Spot),
+}
+
+#[derive(Deserialize)]
+struct ActiveEffect {
+    id: u32,
+    seconds: u32,
+}
+
+/// A list in a message. One that can't be read is empty.
+fn list<T: DeserializeOwned>(value: &mut Value) -> Vec<T> {
+    serde_json::from_value(value.take()).unwrap_or_default()
+}
+
+fn reason(text: &str) -> Option<&str> {
+    (!text.is_empty()).then_some(text)
 }
 
 pub struct Session {
@@ -58,6 +82,17 @@ pub struct Session {
     pub state: GameState,
     pub catalog: Catalog,
     pub bag: Vec<BagItem>,
+    /// Sorted by title, bosses last.
+    pub monsters: Vec<Monster>,
+    /// The most monsters that can be added at once.
+    pub most_monsters: u32,
+    pub effects: Vec<Effect>,
+    /// The longest time for an effect.
+    pub most_seconds: u32,
+    /// The effects that the player has now, with the seconds that are left.
+    pub active: HashMap<u32, u32>,
+    /// Where the player can travel to from here, sorted by title.
+    pub places: Vec<Place>,
     /// The player who gets everything.
     chosen: u32,
     /// The player that the game was told about.
@@ -83,6 +118,12 @@ impl Session {
             state: GameState::default(),
             catalog: Catalog::load(game),
             bag: Vec::new(),
+            monsters: Vec::new(),
+            most_monsters: 1,
+            effects: Vec::new(),
+            most_seconds: 1,
+            active: HashMap::new(),
+            places: Vec::new(),
             chosen: 0,
             watched: None,
             asked: 0,
@@ -99,7 +140,15 @@ impl Session {
         if !self.connected() {
             return Some("Start the game first");
         }
-        (!self.state.why_not.is_empty()).then_some(&self.state.why_not)
+        reason(&self.state.why_not)
+    }
+
+    pub fn why_no_monsters(&self) -> Option<&str> {
+        self.why_not().or(reason(&self.state.why_no_monsters))
+    }
+
+    pub fn why_no_travel(&self) -> Option<&str> {
+        self.why_not().or(reason(&self.state.why_no_travel))
     }
 
     pub fn mod_version(&self) -> Vec<u32> {
@@ -179,7 +228,7 @@ impl Session {
                 LinkEvent::Connected(_) => {}
                 LinkEvent::Disconnected => {
                     self.state = GameState::default();
-                    self.bag.clear();
+                    self.forget_player();
                     self.watched = None;
                 }
                 LinkEvent::Message(message) => events.extend(self.on_message(message)),
@@ -193,17 +242,40 @@ impl Session {
         events
     }
 
+    /// Nobody plays now, so nothing that belongs to a player is true anymore.
+    fn forget_player(&mut self) {
+        self.bag.clear();
+        self.active.clear();
+        self.places.clear();
+    }
+
     fn on_message(&mut self, mut message: Value) -> Option<Event> {
         let text = |key: &str| message[key].as_str().unwrap_or_default().to_string();
+        let most = |key: &str| message[key].as_u64().map_or(1, |number| number as u32);
         match message["type"].as_str() {
             Some("state") => {
                 self.state = serde_json::from_value(message).unwrap_or_default();
                 if self.state.players.is_empty() {
-                    self.bag.clear();
+                    self.forget_player();
                 }
             }
+            Some("monsters") => {
+                self.most_monsters = most("most");
+                self.monsters = list(&mut message["monsters"]);
+                self.monsters.sort_by_cached_key(|monster| (monster.boss, monster.title.to_lowercase(), monster.name.clone()));
+            }
+            Some("effects") => {
+                self.most_seconds = most("most_seconds");
+                self.effects = list(&mut message["effects"]);
+            }
+            Some("active") => self.active = list::<ActiveEffect>(&mut message["effects"]).into_iter().map(|effect| (effect.id, effect.seconds)).collect(),
+            Some("places") => {
+                self.places = list(&mut message["places"]);
+                self.places.sort_by_cached_key(|place| (place.title.to_lowercase(), place.kind.clone()));
+            }
+            Some("spot") => return serde_json::from_value(message).ok().map(Event::Spot),
             Some("catalog") => {
-                let items: Vec<Item> = serde_json::from_value(message["items"].take()).unwrap_or_default();
+                let items: Vec<Item> = list(&mut message["items"]);
                 if items != self.catalog.items {
                     self.catalog = Catalog::new(self.game, items);
                     self.catalog.save(self.game);
@@ -211,7 +283,7 @@ impl Session {
                 }
             }
             Some("keys") => self.used_keys = serde_json::from_value(message).unwrap_or_default(),
-            Some("bag") => self.bag = serde_json::from_value(message["items"].take()).unwrap_or_default(),
+            Some("bag") => self.bag = list(&mut message["items"]),
             Some("done") => return Some(Event::Answer { ok: message["ok"].as_bool().unwrap_or_default(), text: text("text") }),
             Some("log") => {
                 self.log.push_back(text("text"));
@@ -264,5 +336,34 @@ mod tests {
         assert_eq!(session.owned("firebomb"), (5, 94));
         session.on_message(json!({ "type": "state", "players": [], "why_not": "Load a save first" }));
         assert_eq!(session.owned("firebomb"), (0, 0));
+    }
+
+    #[test]
+    fn bosses_come_after_the_other_monsters() {
+        let monster = |name: &str, title: &str, boss| json!({ "name": name, "title": title, "boss": boss });
+        let session = session([json!({ "type": "monsters", "most": 10, "monsters": [monster("dread", "Ancient", true), monster("rat", "rat", false), monster("bat", "Bat", false)] })]);
+        assert_eq!(session.monsters.iter().map(|monster| monster.name.as_str()).collect::<Vec<_>>(), ["bat", "rat", "dread"]);
+        assert_eq!(session.most_monsters, 10);
+    }
+
+    #[test]
+    fn effects_and_places_are_forgotten_without_a_save() {
+        let mut session = session([
+            json!({ "type": "effects", "most_seconds": 3600, "effects": [{ "id": 4, "title": "Poisoned", "about": "", "bad": true, "endless": false }] }),
+            json!({ "type": "active", "effects": [{ "id": 4, "seconds": 12 }] }),
+            json!({ "type": "places", "places": [{ "id": 3, "title": "Shore", "kind": "Shrine", "known": false }] }),
+        ]);
+        assert_eq!(session.active.get(&4), Some(&12));
+        assert_eq!(session.places.len(), 1);
+        session.on_message(json!({ "type": "state", "players": [], "why_not": "Load a save first" }));
+        assert!(session.active.is_empty() && session.places.is_empty());
+        assert_eq!(session.effects.len(), 1, "the effects of the game stay the same");
+    }
+
+    #[test]
+    fn a_spot_comes_back_for_the_list() {
+        let mut session = session([]);
+        let spot = session.on_message(json!({ "type": "spot", "title": "Shore", "area": "3", "area_title": "Valley", "x": 1200.5, "y": 64 }));
+        assert!(matches!(spot, Some(Event::Spot(spot)) if spot == Spot { title: "Shore".into(), area: "3".into(), area_title: "Valley".into(), x: 1200.5, y: 64.0 }));
     }
 }

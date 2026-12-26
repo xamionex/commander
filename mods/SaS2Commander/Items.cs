@@ -68,7 +68,7 @@ namespace Commander
         }
 
         /// <summary>Texts of the game have marks for colors like [W]Hera[w]. Buttons like [x] have no big letter before them and stay.</summary>
-        private static string Plain(string text) { return Regex.Replace(text, @"\[([A-Z])\](.*?)\[(?i:\1)\]", "$2", RegexOptions.Singleline); }
+        public static string Plain(string text) { return Regex.Replace(text, @"\[([A-Z])\](.*?)\[(?i:\1)\]", "$2", RegexOptions.Singleline); }
 
         private static int LastLevel(LootDef loot)
         {
@@ -199,7 +199,12 @@ namespace Commander
         }
 
         /// <summary>Called once after items were given, taken or changed.</summary>
-        public static void Refresh(Person person) { person.Player.equipment.UpdateAbilityItems(true); }
+        public static void Refresh(Person person)
+        {
+            person.Player.equipment.UpdateAbilityItems(true);
+            // The game only notices when something else is worn, but not a new level.
+            NetworkEvents.OnPlayerEquipmentChange(person.Player);
+        }
     }
 
     [HarmonyPatch(typeof(NetworkEvents), "OnAddPlayerKey")]

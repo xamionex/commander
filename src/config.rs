@@ -1,5 +1,6 @@
 //! Settings of the app itself.
 
+use crate::world::Spot;
 use sas_parser::Game;
 use sas_ui::Theme;
 use serde::{Deserialize, Serialize};
@@ -12,6 +13,9 @@ pub struct Config {
     pub sas2_folder: Option<PathBuf>,
     /// The game that was open last.
     pub sas1_open: bool,
+    /// Saved spots to jump to.
+    pub sas1_spots: Vec<Spot>,
+    pub sas2_spots: Vec<Spot>,
     pub theme: Option<Theme>,
     /// Whether to ask GitHub for a newer Commander at every start. Nothing until the user has answered.
     pub check_updates: Option<bool>,
@@ -55,6 +59,13 @@ impl Config {
         match game {
             Game::Sas1 => self.sas1_folder = Some(folder),
             Game::Sas2 => self.sas2_folder = Some(folder),
+        }
+    }
+
+    pub fn spots(&mut self, game: Game) -> &mut Vec<Spot> {
+        match game {
+            Game::Sas1 => &mut self.sas1_spots,
+            Game::Sas2 => &mut self.sas2_spots,
         }
     }
 }

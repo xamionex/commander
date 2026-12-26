@@ -20,6 +20,24 @@ namespace Commander
             Player = player;
             Character = character;
         }
+
+        public void MustBeAlive()
+        {
+            if (Character.hp <= 0f || Character.dyingFrame > 0f) throw new Refusal("Not while " + (Id == Api.MainPlayer ? "you are" : Name + " is") + " dead");
+        }
+    }
+
+    /// <summary>Something that the app can ask for.</summary>
+    internal sealed class Wish
+    {
+        /// <summary>Does it and returns what to tell the player.</summary>
+        public readonly Func<Person, Request, string> Run;
+        /// <summary>Why this one can't be done right now while others can, or null.</summary>
+        public Func<string> WhyNot = () => null;
+        /// <summary>Changes nothing in the game.</summary>
+        public bool OnlyLooks;
+
+        public Wish(Func<Person, Request, string> run) { Run = run; }
     }
 
     /// <summary>
@@ -29,20 +47,23 @@ namespace Commander
     /// </summary>
     internal sealed class GameHost
     {
-        private const double ReportSeconds = 0.1, KeyCheckSeconds = 5;
+        private const double ReportSeconds = 0.1, SlowReportSeconds = 1, KeyCheckSeconds = 5;
         private const int MaxMessages = 6, MaxShown = 80;
 
         public static GameHost Instance;
 
         public readonly LiveLink Link;
         private readonly Action<string> _log;
-        private readonly Dictionary<string, Func<Person, Request, string>> _commands = new Dictionary<string, Func<Person, Request, string>>();
+        private readonly Dictionary<string, Wish> _wishes;
         private readonly List<KeyValuePair<string, double>> _messages = new List<KeyValuePair<string, double>>();
-        /// <summary>Players whose save was copied since the world was entered.</summary>
-        private readonly HashSet<int> _copied = new HashSet<int>();
+        /// <summary>Saves that were copied since the world was entered.</summary>
+        private readonly HashSet<string> _copied = new HashSet<string>();
         private readonly ItemGiver _items;
         private readonly BagKeeper _bag;
         private readonly KitKeeper _kits;
+        private readonly MonsterKeeper _monsters;
+        private readonly EffectGiver _effects;
+        private readonly Traveler _travel;
         private readonly UsedKeys _usedKeys;
         /// <summary>The player that the app shows. Kits given with a key go to them too.</summary>
         private int _watched = -1;
@@ -50,7 +71,7 @@ namespace Commander
         /// <summary>An app has connected and does not know the items yet.</summary>
         private bool _newApp;
         private string _sentState;
-        private double _nextReport, _nextKeyCheck;
+        private double _nextReport, _nextSlowReport, _nextKeyCheck;
 
         public GameHost(string folder, Action<string> log)
         {
@@ -59,10 +80,23 @@ namespace Commander
             _items = new ItemGiver(this);
             _bag = new BagKeeper(this, _items);
             _kits = new KitKeeper(this, Path.Combine(folder, "kits.json"));
+            _monsters = new MonsterKeeper(this);
+            _effects = new EffectGiver(this);
+            _travel = new Traveler(this);
             _usedKeys = new UsedKeys(this, Path.Combine(folder, "keys.json"));
-            _commands["give"] = _items.Give;
-            _commands["change"] = _bag.Change;
-            _commands["take"] = _bag.Take;
+            _wishes = new Dictionary<string, Wish>
+            {
+                ["give"] = new Wish(_items.Give),
+                ["change"] = new Wish(_bag.Change),
+                ["take"] = new Wish(_bag.Take),
+                ["spawn"] = new Wish(_monsters.Spawn) { WhyNot = WhyNoMonsters },
+                ["kill"] = new Wish(_monsters.Kill) { WhyNot = WhyNoMonsters },
+                ["effect"] = new Wish(_effects.Give),
+                ["clear"] = new Wish(_effects.Clear),
+                ["travel"] = new Wish(_travel.Go) { WhyNot = WhyNoTravel },
+                ["jump"] = new Wish(_travel.Jump) { WhyNot = WhyNoTravel },
+                ["where"] = new Wish(_travel.Where) { OnlyLooks = true }
+            };
             Directory.CreateDirectory(folder);
             Link = new LiveLink(Path.Combine(folder, "link.json"), log);
             Link.Start();
@@ -84,6 +118,12 @@ namespace Commander
             if (!Api.Ready) return;
             if (_newApp) SendLists();
             else if (Link.Connected) _bag.Send(Watched);
+            if (Link.Connected && Now >= _nextSlowReport)
+            {
+                _nextSlowReport = Now + SlowReportSeconds;
+                _effects.SendActive(Watched);
+                if (Api.NotReady() == null) _travel.Send();
+            }
             if (Now < _nextKeyCheck) return;
             _nextKeyCheck = Now + KeyCheckSeconds;
             _usedKeys.Send(false);
@@ -101,21 +141,29 @@ namespace Commander
         private void EnterWorld()
         {
             _items.Forget();
-            if (Link.Connected && !_newApp) _items.Send(false);
+            if (!Link.Connected || _newApp) return;
+            _items.Send(false);
+            _monsters.Send(false);
         }
 
         private void SendLists()
         {
             _newApp = false;
             _items.Send(true);
+            _monsters.Send(true);
+            _effects.SendKinds();
             _usedKeys.Send(true);
             _bag.Forget();
+            _travel.Forget();
         }
 
         private void LeaveWorld()
         {
             _copied.Clear();
             _messages.Clear();
+            Online.SetUsed(false);
+            // The app forgets the places too.
+            _travel.Forget();
         }
 
         private void OnMessage(Dictionary<string, object> message)
@@ -127,7 +175,10 @@ namespace Commander
                     SendState(true);
                     _newApp = true;
                     break;
-                case "watch": _watched = request.Whole("player", 0, 3); break;
+                case "watch":
+                    _watched = request.Whole("player", 0, 3);
+                    _nextSlowReport = 0;
+                    break;
                 case "kits": _kits.Load(); break;
                 case "do":
                     bool done = Do(request.Text("what"), request.Whole("player", 0, 3), request, out string answer);
@@ -141,12 +192,16 @@ namespace Commander
         {
             try
             {
-                if (!_commands.TryGetValue(what, out var command)) throw new Refusal("This version of the mod can't do that");
-                var reason = Api.NotReady();
+                if (!_wishes.TryGetValue(what, out var wish)) throw new Refusal("This version of the mod can't do that");
+                var reason = Api.NotReady() ?? wish.WhyNot();
                 if (reason != null) throw new Refusal(reason);
                 var person = Api.People().FirstOrDefault(p => p.Id == player) ?? throw new Refusal("This player is not in the game");
-                CopySave(person);
-                answer = command(person, request);
+                // Some wishes, like traveling, change everyone on this PC.
+                if (!wish.OnlyLooks) foreach (var anyone in Api.People()) CopySave(anyone);
+                answer = wish.Run(person, request);
+                if (!wish.OnlyLooks) Online.SetUsed(true);
+                // Show in the app right away what changed.
+                _nextSlowReport = 0;
                 return true;
             }
             catch (Refusal refusal)
@@ -162,26 +217,31 @@ namespace Commander
             }
         }
 
+        private static string WhyNoMonsters() { return Online.Active && !Online.IsHost ? "Only the host can add and kill monsters" : null; }
+        private static string WhyNoTravel() { return Online.Active ? "You can't travel while you play online" : null; }
+
         private void CopySave(Person person)
         {
-            if (_copied.Contains(person.Id)) return;
+            var save = Api.SaveFile(person.Player);
+            if (_copied.Contains(save)) return;
             try
             {
-                var copy = SaveBackup.Make(Api.SaveFile(person.Player));
+                var copy = SaveBackup.Make(save);
                 if (copy != null) Log("Copied the save of " + person.Name + " to " + copy);
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
             {
                 throw new Refusal("Your save could not be copied, so nothing was changed: " + e.Message);
             }
-            _copied.Add(person.Id);
+            _copied.Add(save);
         }
 
         private void SendState(bool always)
         {
-            var people = Api.SaveLoaded ? Api.People() : new List<Person>();
-            var state = JsonWriter.Obj("type", "state", "game", Api.Game, "version", PluginInfo.PluginVersion,
-                "why_not", Api.NotReady() ?? "",
+            bool loaded = Api.SaveLoaded;
+            var people = loaded ? Api.People() : new List<Person>();
+            var state = JsonWriter.Obj("type", "state", "game", Api.Game, "version", PluginInfo.PluginVersion, "why_not", Api.NotReady() ?? "",
+                "why_no_monsters", loaded ? WhyNoMonsters() ?? "" : "", "why_no_travel", loaded ? WhyNoTravel() ?? "" : "", "area", loaded ? Travel.Area : "",
                 "players", people.Select(p => JsonWriter.Obj("id", p.Id, "name", p.Name)).ToArray());
             var text = JsonWriter.Write(state);
             if (!always && text == _sentState) return;

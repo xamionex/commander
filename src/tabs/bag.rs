@@ -1,7 +1,7 @@
 //! What the player carries and has in storage, to change or remove it.
 
 use super::{Filter, SIDE, add_to_kit, amount_field, button_row, center_text, details, header, is_artifact, level_field, nothing_chosen, why_off, wish_button};
-use crate::catalog::Item;
+use crate::catalog::{Item, kind_title};
 use crate::grid::{self, Section, Selection, Tile};
 use crate::icons::Icons;
 use crate::kits::KitItem;
@@ -62,6 +62,7 @@ impl BagTab {
         });
     }
 
+    /// Only the main categories, because a bag has few things of every sort.
     fn sections<'a>(&self, session: &'a Session) -> Vec<Section<'a>> {
         let catalog = &session.catalog;
         let tile = |place: &BagItem, item: &'a Item| Tile {
@@ -75,18 +76,17 @@ impl BagTab {
                 _ => None,
             },
         };
-        catalog
-            .filter(&self.filter.search, self.filter.kind)
-            .into_iter()
-            .map(|(title, kinds)| {
-                let places = kinds.into_iter().flat_map(|i| {
-                    let item = &catalog.items[i];
-                    session.bag.iter().filter(move |place| place.name == item.name && place.stored == self.storage).map(move |place| (place.slot, tile(place, item)))
-                });
-                Section { title: title.to_string(), tiles: places.collect() }
-            })
-            .filter(|section| !section.tiles.is_empty())
-            .collect()
+        let mut sections: Vec<Section> = Vec::new();
+        for item in catalog.filter(&self.filter.search, self.filter.kind).into_iter().flat_map(|(_, items)| items).map(|i| &catalog.items[i]) {
+            let tiles = session.bag.iter().filter(|place| place.name == item.name && place.stored == self.storage).map(|place| (place.slot, tile(place, item)));
+            let title = kind_title(session.game, item.kind);
+            match sections.last_mut() {
+                Some(section) if section.title == title => section.tiles.extend(tiles),
+                _ => sections.push(Section { title: title.to_string(), tiles: tiles.collect() }),
+            }
+        }
+        sections.retain(|section| !section.tiles.is_empty());
+        sections
     }
 
     fn side(&mut self, ui: &mut Ui, session: &mut Session, icons: &Icons) {
@@ -117,15 +117,15 @@ impl BagTab {
         if self.asking {
             ui.label(if removable == 1 { "Remove this for good?".to_string() } else { format!("Remove {removable} items for good?") });
             button_row::<2>(ui, |ui, index| match index {
-                0 if wish_button(ui, session, removable > 0, "Yes, remove") => wish = Some("take"),
+                0 if wish_button(ui, session.why_not(), removable > 0, "Yes, remove") => wish = Some("take"),
                 1 if ui.add(egui::Button::new(RichText::new("Cancel").size(15.0)).min_size(egui::vec2(0.0, 30.0))).clicked() => self.asking = false,
                 _ => {}
             });
         } else {
             let mut remove = false;
             button_row::<2>(ui, |ui, index| match index {
-                0 if wish_button(ui, session, !self.changes(&places).is_empty(), "Change") => wish = Some("change"),
-                1 => remove = wish_button(ui, session, removable > 0, "Remove"),
+                0 if wish_button(ui, session.why_not(), !self.changes(&places).is_empty(), "Change") => wish = Some("change"),
+                1 => remove = wish_button(ui, session.why_not(), removable > 0, "Remove"),
                 _ => {}
             });
             // A single item can be given again. Several are easy to choose by mistake, and no two artifacts are the same.
@@ -135,7 +135,7 @@ impl BagTab {
                 wish = Some("take");
             }
         }
-        why_off(ui, session);
+        why_off(ui, session.why_not());
         let kit = add_to_kit(ui, &session.kits, || places.iter().map(|place| KitItem { name: place.name.clone(), count: place.count.max(1), level: place.level }).collect());
         if removable < places.len() {
             ui.label(if places.len() == 1 { "You are wearing this, so it can't be removed." } else { "What you are wearing can't be removed." });

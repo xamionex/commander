@@ -1,6 +1,6 @@
 //! Lists of items that are given together, with one click or with a key in the game.
 
-use super::{SIDE, amount_field, amount_is_for, button_row, center_text, details, header, is_artifact, level_field, most_of, nothing_chosen};
+use super::{SIDE, amount_field, amount_is_for, button_row, center_text, details, header, is_artifact, level_field, most_of, nothing_chosen, row_button};
 use crate::catalog::Item;
 use crate::grid::{self, Section, Selection, Tile};
 use crate::icons::Icons;
@@ -53,8 +53,7 @@ impl KitsTab {
             for (index, kit) in session.kits.list.iter().enumerate() {
                 ui.horizontal(|ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let button = ui.add_enabled(!kit.items.is_empty() && session.why_not().is_none(), egui::Button::new("Give"));
-                        if button.on_disabled_hover_text(session.why_not().unwrap_or("This kit is empty")).clicked() {
+                        if row_button(ui, session.why_not().or(kit.items.is_empty().then_some("This kit is empty")), "Give") {
                             give = Some(index);
                         }
                         let name = if kit.name.is_empty() { "(no name)" } else { &kit.name };

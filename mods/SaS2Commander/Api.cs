@@ -10,6 +10,7 @@ using Menumancer.hud;
 using ProjectMage;
 using ProjectMage.config;
 using ProjectMage.gamestate;
+using ProjectMage.gamestate.arenastate;
 using ProjectMage.gamestate.outro;
 using ProjectMage.gamestate.outro.credits;
 using ProjectMage.storage;
@@ -41,7 +42,9 @@ namespace Commander
             if (!SaveLoaded) return "Load a save first";
             if (IntroManager.active) return "Not during the intro";
             if (OutroManager.active || Credits.active) return "Not during the ending";
-            return InTransition(GameSessionMgr.gameSession) ? "Wait until the area is loaded" : null;
+            // The scene at the table, when the player comes to the arena for the first time.
+            if (ArenaStateMgr.active) return "Not during this scene";
+            return InTransition(GameSessionMgr.gameSession) ? "Wait until the area is loaded" : Online.Blocked;
         }
 
         public static bool InMenu(Person person) { return MenuOpen(person.Player.menu); }

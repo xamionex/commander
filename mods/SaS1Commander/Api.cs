@@ -44,7 +44,8 @@ namespace Commander
             if (!Loader.loaded || GameStateManager.gameState == GameStateManager.GAME_STATE_LOADING) return "The game is still loading";
             if (GameStateManager.gameState == GameStateManager.GAME_STATE_CREDITS) return "Not during the credits";
             if (!SaveLoaded) return "Load a save first";
-            return GameStateManager.wordsFrame > 0f ? "Wait until the story text is over" : null;
+            if (GameStateManager.wordsFrame > 0f) return "Wait until the story text is over";
+            return PlayerMgr.player[MainPlayer].fastTravelFrame > 0f ? "Wait until you have arrived" : Online.Blocked;
         }
 
         public static bool InMenu(Person person) { return person.Player.playerInv.active || person.Player.dialog.active; }

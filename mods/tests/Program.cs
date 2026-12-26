@@ -22,6 +22,7 @@ namespace Commander
             Requests();
             Reports();
             KeySettings();
+            Ground();
             SaveCopies();
             Console.WriteLine(_failed == 0 ? "Everything works" : _failed + " failed");
             return _failed == 0 ? 0 : 1;
@@ -76,6 +77,32 @@ namespace Commander
             Check("combinations are no single key", Read("LeftControl + T") == "" && Read("LeftShift|T|-28|-17|1") == "");
             Check("a setting that is off has no key", Read("") == "" && Read("None") == "" && Read("|F4|-28|-17|0") == "");
             Check("other settings are no keys", Read("fast") == null && Read("Left", false) == null && Read("a|b|c|d") == null);
+        }
+
+        /// <summary>Flat ground at height 1000, with walls, a cliff and a door where a test wants them.</summary>
+        private static List<FreeGround.Spot> Spots(int count, bool right = true, float rightWall = float.MaxValue, float leftWall = float.MinValue, float cliff = float.MaxValue, float door = float.MaxValue, float reach = 0f)
+        {
+            return FreeGround.Find(500f, 1000f, right, count, reach, (x, y) => x >= rightWall || x <= leftWall, (x, y) => x >= cliff ? 5000f : 1000f, (x, y) => x >= door ? 2 : 0);
+        }
+
+        private static void Ground()
+        {
+            var spots = Spots(3);
+            Check("new monsters stand in front with space between them", spots.Count == 3 && spots[0].X > 700f && spots[1].X - spots[0].X >= 90f && spots[2].X > spots[1].X);
+            Check("looking left puts them on the left", Spots(2, false).All(s => s.X < 300f));
+            Check("with a wall in front they stand behind", Spots(2, rightWall: 600f).All(s => s.X < 300f));
+            Check("nobody is put below a cliff", Spots(5, cliff: 900f).All(s => s.X < 900f && s.Y == 1000f));
+            Check("nobody is put on the other side of a door", Spots(5, door: 900f).All(s => s.X > 700f && s.X < 900f));
+            Check("right in front of a door they stand behind", Spots(2, door: 520f).All(s => s.X < 300f));
+            Check("little room means several on one spot", Spots(5, cliff: 900f).Count == 5);
+            var narrow = Spots(2, rightWall: 600f, leftWall: 400f);
+            Check("without any room they stand at the player", narrow.Count == 2 && narrow.All(s => s.X == 500f && s.Y == 1000f));
+            Check("a big one has more distance", Spots(1, reach: 300f)[0].X >= 860f);
+            Check("but it is still near enough to notice the player", Spots(1, reach: 900f)[0].X < 1000f);
+            Check("with little room in front it stands behind", Spots(1, rightWall: 800f, reach: 300f)[0].X <= 140f);
+            Check("with little room everywhere it comes as near as others", Math.Abs(Spots(1, rightWall: 800f, leftWall: 200f, reach: 300f)[0].X - 724f) <= 32f);
+            var stairs = FreeGround.Find(500f, 1000f, true, 1, 0f, (x, y) => false, (x, y) => 1000f - (x - 500f) / 2f, (x, y) => 0);
+            Check("the ground can go up", stairs[0].Y < 900f);
         }
 
         private static void SaveCopies()

@@ -1,14 +1,16 @@
 //! One file per tab, and the parts that several tabs share.
 
 pub mod bag;
+pub mod effects;
 pub mod items;
 pub mod kits;
+pub mod monsters;
+pub mod travel;
 
 use crate::catalog::{Catalog, Item, kind_title};
 use crate::grid;
 use crate::icons::Icons;
 use crate::kits::{KitItem, Kits};
-use crate::session::Session;
 use egui::{RichText, Ui, vec2};
 use sas_parser::Game;
 
@@ -28,10 +30,7 @@ pub struct Filter {
 impl Filter {
     fn ui(&mut self, ui: &mut Ui, game: Game, kinds: &[i32]) {
         ui.horizontal_wrapped(|ui| {
-            ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("Search").desired_width(180.0));
-            if !self.search.is_empty() && ui.small_button("Clear").clicked() {
-                self.search.clear();
-            }
+            search_field(ui, &mut self.search);
             ui.selectable_value(&mut self.kind, None, "All");
             for &kind in kinds {
                 ui.selectable_value(&mut self.kind, Some(kind), kind_title(game, kind));
@@ -39,6 +38,20 @@ impl Filter {
             ui.label(RichText::new("(?)").weak()).on_hover_text(grid::HELP);
         });
     }
+}
+
+fn search_field(ui: &mut Ui, search: &mut String) {
+    ui.horizontal(|ui| {
+        ui.add(egui::TextEdit::singleline(search).hint_text("Search").desired_width(180.0));
+        if !search.is_empty() && ui.small_button("Clear").clicked() {
+            search.clear();
+        }
+    });
+}
+
+fn heading(ui: &mut Ui, text: impl Into<String>) {
+    ui.add_space(6.0);
+    ui.label(RichText::new(text).strong().size(15.0));
 }
 
 /// Only artifacts go higher than any upgrade in the games. They have a tier instead of a level.
@@ -135,14 +148,19 @@ fn row(ui: &mut Ui, word: &str, fields: impl FnOnce(&mut Ui)) {
     });
 }
 
-/// A button for a wish to the game. It is off while nothing can be changed, and says why.
-fn wish_button(ui: &mut Ui, session: &Session, enabled: bool, text: impl Into<String>) -> bool {
+/// A button for a wish to the game. With a reason why it can't be done, the button is off and shows it.
+fn wish_button(ui: &mut Ui, why_not: Option<&str>, enabled: bool, text: impl Into<String>) -> bool {
     let button = egui::Button::new(RichText::new(text).size(15.0)).min_size(vec2(0.0, 30.0));
-    let button = ui.add_enabled(enabled && session.why_not().is_none(), button);
-    match session.why_not() {
+    let button = ui.add_enabled(enabled && why_not.is_none(), button);
+    match why_not {
         Some(reason) => button.on_disabled_hover_text(reason).clicked(),
         None => button.clicked(),
     }
+}
+
+/// A smaller one of these for rows in a list.
+fn row_button(ui: &mut Ui, why_not: Option<&str>, text: &str) -> bool {
+    ui.add_enabled(why_not.is_none(), egui::Button::new(text)).on_disabled_hover_text(why_not.unwrap_or_default()).clicked()
 }
 
 /// Buttons next to each other that share the width of the panel.
@@ -171,9 +189,9 @@ fn add_to_kit(ui: &mut Ui, kits: &Kits, items: impl Fn() -> Vec<KitItem>) -> Opt
     chosen.map(|kit| (kit, items()))
 }
 
-/// Below the buttons, the reason why they are off.
-fn why_off(ui: &mut Ui, session: &Session) {
-    if let Some(reason) = session.why_not() {
+/// Next to the buttons, the reason why they are off.
+fn why_off(ui: &mut Ui, why_not: Option<&str>) {
+    if let Some(reason) = why_not {
         ui.label(RichText::new(reason).color(ui.visuals().warn_fg_color));
     }
 }

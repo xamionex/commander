@@ -12,6 +12,7 @@ mod session;
 mod steam;
 mod tabs;
 mod update;
+mod world;
 
 fn main() -> eframe::Result<()> {
     if let Some(folder) = config::folder() {

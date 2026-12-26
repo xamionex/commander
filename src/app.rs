@@ -5,8 +5,9 @@ use crate::icons::Icons;
 use crate::mods::{self, ModState};
 use crate::session::{Event, Session};
 use crate::steam;
-use crate::tabs::{bag::BagTab, items::ItemsTab, kits::KitsTab};
+use crate::tabs::{bag::BagTab, effects::EffectsTab, items::ItemsTab, kits::KitsTab, monsters::MonstersTab, travel::TravelTab};
 use crate::update::APP;
+use crate::world::add_spot;
 use egui::{Color32, RichText};
 use sas_parser::Game;
 use sas_ui::{Theme, ThemeEditorState, UPDATES, UpdateSettings, Updates, show_theme_window};
@@ -25,9 +26,12 @@ enum Tab {
     Items,
     Bag,
     Kits,
+    Monsters,
+    Effects,
+    Travel,
 }
 
-const TABS: [(Tab, &str); 3] = [(Tab::Items, "Items"), (Tab::Bag, "Bag"), (Tab::Kits, "Kits")];
+const TABS: [(Tab, &str); 6] = [(Tab::Items, "Items"), (Tab::Bag, "Bag"), (Tab::Kits, "Kits"), (Tab::Monsters, "Monsters"), (Tab::Effects, "Effects"), (Tab::Travel, "Travel")];
 
 pub struct CommanderApp {
     config: Config,
@@ -38,6 +42,9 @@ pub struct CommanderApp {
     items: ItemsTab,
     bag: BagTab,
     kits: KitsTab,
+    monsters: MonstersTab,
+    effects: EffectsTab,
+    travel: TravelTab,
     /// The last answer of the game and until when it is shown.
     answer: Option<(bool, String, f64)>,
     installed: ModState,
@@ -74,6 +81,9 @@ impl CommanderApp {
             items: ItemsTab::default(),
             bag: BagTab::default(),
             kits: KitsTab::default(),
+            monsters: MonstersTab::default(),
+            effects: EffectsTab::default(),
+            travel: TravelTab::default(),
             answer: None,
             installed: ModState::default(),
             next_mod_check: 0.0,
@@ -98,6 +108,8 @@ impl CommanderApp {
         self.session = Session::new(game, folder.map(|folder| mods::config_folder(&folder)), move || wake.request_repaint());
         self.answer = None;
         self.kits = KitsTab::default();
+        self.monsters = MonstersTab::default();
+        self.travel = TravelTab::default();
         self.forget_choices();
     }
 
@@ -152,6 +164,10 @@ impl CommanderApp {
             match event {
                 Event::Answer { ok, text } => self.answer = Some((ok, text, now + ANSWER_TIME)),
                 Event::NewCatalog => self.forget_choices(),
+                Event::Spot(spot) => {
+                    add_spot(self.config.spots(self.game), spot);
+                    self.save_config();
+                }
             }
         }
     }
@@ -337,6 +353,13 @@ impl eframe::App for CommanderApp {
                 Tab::Items => self.items.ui(ui, &mut self.session, &self.icons),
                 Tab::Bag => self.bag.ui(ui, &mut self.session, &self.icons),
                 Tab::Kits => self.kits.ui(ui, &mut self.session, &self.icons),
+                Tab::Monsters => self.monsters.ui(ui, &mut self.session),
+                Tab::Effects => self.effects.ui(ui, &mut self.session),
+                Tab::Travel => {
+                    if self.travel.ui(ui, &mut self.session, self.config.spots(self.game)) {
+                        self.save_config();
+                    }
+                }
             }
         });
         let response = show_theme_window(ui.ctx(), &mut self.theme_open, &mut self.theme, &mut self.theme_editor);
