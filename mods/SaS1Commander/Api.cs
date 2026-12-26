@@ -46,6 +46,8 @@ namespace Commander
             return GameStateManager.wordsFrame > 0f ? "Wait until the story text is over" : null;
         }
 
+        public static bool InMenu(Person person) { return person.Player.playerInv.active || person.Player.dialog.active; }
+
         /// <summary>The character of a player on this PC that has a save, or null.</summary>
         public static Character CharacterOf(int id)
         {

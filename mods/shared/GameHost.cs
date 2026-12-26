@@ -40,7 +40,13 @@ namespace Commander
         private readonly List<KeyValuePair<string, double>> _messages = new List<KeyValuePair<string, double>>();
         /// <summary>Players whose save was copied since the world was entered.</summary>
         private readonly HashSet<int> _copied = new HashSet<int>();
+        private readonly ItemGiver _items;
+        private readonly BagKeeper _bag;
+        /// <summary>The player that the app shows. Kits given with a key go to them too.</summary>
+        private int _watched = -1;
         private bool _inWorld;
+        /// <summary>An app has connected and does not know the items yet.</summary>
+        private bool _newApp;
         private string _sentState;
         private double _nextReport;
 
@@ -48,6 +54,11 @@ namespace Commander
         {
             Instance = this;
             _log = log;
+            _items = new ItemGiver(this);
+            _bag = new BagKeeper(this, _items);
+            _commands["give"] = _items.Give;
+            _commands["change"] = _bag.Change;
+            _commands["take"] = _bag.Take;
             Directory.CreateDirectory(folder);
             Link = new LiveLink(Path.Combine(folder, "link.json"), log);
             Link.Start();
@@ -58,11 +69,36 @@ namespace Commander
         {
             bool inWorld = Api.SaveLoaded;
             if (_inWorld && !inWorld) LeaveWorld();
+            if (!_inWorld && inWorld) EnterWorld();
             _inWorld = inWorld;
             for (var message = Link.Receive(); message != null; message = Link.Receive()) OnMessage(message);
             if (Now < _nextReport) return;
             _nextReport = Now + ReportSeconds;
             SendState(false);
+            if (_newApp && Api.Ready) SendItems();
+            if (!_newApp && Link.Connected) _bag.Send(Watched);
+        }
+
+        private Person Watched
+        {
+            get
+            {
+                var people = Api.NotReady() == null ? Api.People() : new List<Person>();
+                return people.FirstOrDefault(p => p.Id == _watched) ?? people.FirstOrDefault();
+            }
+        }
+
+        private void EnterWorld()
+        {
+            _items.Forget();
+            if (Link.Connected && !_newApp) _items.Send(false);
+        }
+
+        private void SendItems()
+        {
+            _newApp = false;
+            _items.Send(true);
+            _bag.Forget();
         }
 
         private void LeaveWorld()
@@ -76,7 +112,11 @@ namespace Commander
             var request = new Request(message);
             switch (request.Text("type"))
             {
-                case "hello": SendState(true); break;
+                case "hello":
+                    SendState(true);
+                    _newApp = true;
+                    break;
+                case "watch": _watched = request.Whole("player", 0, 3); break;
                 case "do":
                     bool done = Do(request.Text("what"), request.Whole("player", 0, 3), request, out string answer);
                     Link.Send(JsonWriter.Obj("type", "done", "id", request.Number("id", 0, int.MaxValue), "ok", done, "text", answer));

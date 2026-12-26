@@ -1,0 +1,97 @@
+using System.Collections.Generic;
+using System.Linq;
+
+namespace Commander
+{
+    /// <summary>Shows the app what a player carries, and changes or removes it.</summary>
+    internal sealed class BagKeeper
+    {
+        private const int MostNames = 4;
+
+        private readonly GameHost _host;
+        private readonly ItemGiver _items;
+        private int _sentPlayer = -1, _sentHash;
+
+        public BagKeeper(GameHost host, ItemGiver items)
+        {
+            _host = host;
+            _items = items;
+        }
+
+        /// <summary>The app has nothing yet, so send the bag again.</summary>
+        public void Forget() { _sentPlayer = -1; }
+
+        /// <summary>Send the bag to the app when something in it changed. Null when no save is loaded.</summary>
+        public void Send(Person person)
+        {
+            if (person == null)
+            {
+                Forget();
+                return;
+            }
+            int hash = Items.BagHash(person);
+            if (person.Id == _sentPlayer && hash == _sentHash) return;
+            _sentPlayer = person.Id;
+            _sentHash = hash;
+            var items = Items.Bag(person).Where(i => _items.Find(i.Name) != null).Select(i => i.ToJson()).ToArray();
+            _host.Link.Send(JsonWriter.Obj("type", "bag", "player", person.Id, "items", items));
+        }
+
+        /// <summary>Set the amount and level of one item.</summary>
+        public string Change(Person person, Request request)
+        {
+            var item = Find(person, request) ?? throw new Refusal("This item is not there anymore");
+            var kind = _items.Find(item.Name);
+            int count = request.Has("count") ? request.Whole("count", 0, item.Most) : item.Count;
+            int level = request.Has("level") ? kind.LimitLevel(request.Whole("level", 0, int.MaxValue)) : item.Level;
+            if (count == 0 && item.Worn) throw new Refusal(kind.Title + " can't be removed while it is worn");
+            Items.Change(person, item, count, level);
+            Items.Refresh(person);
+            if (count == 0) return "Removed " + kind.Title;
+            var parts = new List<string>();
+            if (count != item.Count) parts.Add("there are " + count + " now");
+            if (level != item.Level) parts.Add("level " + level + " now");
+            return kind.Title + ": " + (parts.Count == 0 ? "nothing changed" : string.Join(", ", parts));
+        }
+
+        /// <summary>Remove items. Things that the player wears stay.</summary>
+        public string Take(Person person, Request request)
+        {
+            var taken = new List<string>();
+            var worn = new List<string>();
+            foreach (var wish in request.List("items"))
+            {
+                var item = Find(person, wish);
+                if (item == null) continue;
+                var title = _items.Find(item.Name).Title;
+                if (item.Worn)
+                {
+                    worn.Add(title);
+                    continue;
+                }
+                Items.Change(person, item, 0, item.Level);
+                taken.Add(item.Count > 1 ? item.Count + "x " + title : title);
+            }
+            Items.Refresh(person);
+            var kept = worn.Count == 0 ? "" : "Can't be removed while worn: " + Names(worn);
+            if (taken.Count == 0) throw new Refusal(kept == "" ? "These items are not there anymore" : kept);
+            return "Removed " + (taken.Count == 1 ? taken[0] : taken.Count + " items") + (kept == "" ? "" : ". " + kept);
+        }
+
+        private static string Names(List<string> names)
+        {
+            int more = names.Count - MostNames;
+            return string.Join(", ", names.Take(MostNames)) + (more > 0 ? " and " + more + " more" : "");
+        }
+
+        /// <summary>The place that the app means, only when the same item is still in it.</summary>
+        private BagItem Find(Person person, Request wish)
+        {
+            // The menus of the games remember places in the bag, and an empty one can crash them.
+            if (Api.InMenu(person)) throw new Refusal("Close the menu in the game first");
+            int slot = wish.Whole("slot", 0, int.MaxValue);
+            var name = wish.Text("name");
+            return _items.Find(name) == null ? null : Items.Bag(person).FirstOrDefault(i => i.Slot == slot && i.Name == name);
+        }
+    }
+}

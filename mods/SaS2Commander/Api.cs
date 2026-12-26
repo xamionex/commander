@@ -22,6 +22,8 @@ namespace Commander
 
         private static readonly Func<GameSession, bool> InTransition = AccessTools.MethodDelegate<Func<GameSession, bool>>(AccessTools.Method(typeof(GameSession), "IsTransitionInProgress"));
 
+        private static readonly Func<ProjectMage.player.menu.PlayerMenu, bool> MenuOpen = AccessTools.MethodDelegate<Func<ProjectMage.player.menu.PlayerMenu, bool>>(AccessTools.Method(typeof(ProjectMage.player.menu.PlayerMenu), "IsModalActive"));
+
         /// <summary>True once the lists of items and monsters are there.</summary>
         public static bool Ready { get { return ProjectMage.loader.Loader.isLoadComplete; } }
 
@@ -40,6 +42,8 @@ namespace Commander
             if (OutroManager.active || Credits.active) return "Not during the ending";
             return InTransition(GameSessionMgr.gameSession) ? "Wait until the area is loaded" : null;
         }
+
+        public static bool InMenu(Person person) { return MenuOpen(person.Player.menu); }
 
         /// <summary>The character of a player on this PC that has a save, or null.</summary>
         public static Character CharacterOf(int id)
