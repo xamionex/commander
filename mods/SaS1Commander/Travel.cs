@@ -20,6 +20,8 @@ namespace Commander
         /// <summary>The game counts this down. It fades out from here on and arrives when 2 are left.</summary>
         private const float Departure = 3f;
         private const float NextTo = 1000f;
+        /// <summary>The ending of the game starts for everyone who falls below this height.</summary>
+        private const float EndingHeight = 47500f;
 
         private static readonly Func<TriggerMgr, Vector2, int> ZoneAt = AccessTools.MethodDelegate<Func<TriggerMgr, Vector2, int>>(AccessTools.Method(typeof(TriggerMgr), "GetAreaIdx", new[] { typeof(Vector2) }));
         private static readonly Func<int, int> AreaOfZone = AccessTools.MethodDelegate<Func<int, int>>(AccessTools.Method(typeof(AreaCatalog), "GetAreaIndexFromSpriteFlags"));
@@ -83,6 +85,8 @@ namespace Commander
                 c.loc = loc + new Vector2(0f, -10f);
                 c.traj = default(Vector2);
                 c.state = Character.STATE_AIR;
+                // On a lift or boat, the game would put the character back to its height.
+                c.platform = -1;
                 // Falls are measured from the last ground that a character stood on.
                 c.update.lastGroundedLoc = c.loc;
                 person.Player.camMgr.scroll = c.loc;
@@ -100,6 +104,6 @@ namespace Commander
 
         public static bool StandsSafely(Character c) { return c.state == Character.STATE_GROUND && c.platform < 0 && c.grabbedBy < 0; }
 
-        public static bool InMap(Vector2 loc) { return loc.X > 0f && loc.Y > 0f && loc.X < MapMgr.map.xUnits * 64f && loc.Y < MapMgr.map.yUnits * 64f; }
+        public static bool InMap(Vector2 loc) { return loc.X > 0f && loc.Y > 0f && loc.X < MapMgr.map.xUnits * 64f && loc.Y < Math.Min(MapMgr.map.yUnits * 32f, EndingHeight); }
     }
 }
