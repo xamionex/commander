@@ -107,26 +107,17 @@ fn steam_folders() -> Vec<PathBuf> {
 
 #[cfg(windows)]
 fn steam_folders() -> Vec<PathBuf> {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let registry = std::process::Command::new("reg")
-        .args(["query", r"HKCU\Software\Valve\Steam", "/v", "SteamPath"])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
+    let registry = windows_registry::CURRENT_USER
+        .open(r"Software\Valve\Steam")
+        .and_then(|key| key.get_string("SteamPath"))
         .ok()
-        .and_then(|output| registry_value(&String::from_utf8_lossy(&output.stdout)));
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from);
     let programs = ["ProgramFiles(x86)", "ProgramFiles"]
         .into_iter()
         .filter_map(std::env::var_os)
         .map(|folder| PathBuf::from(folder).join("Steam"));
     registry.into_iter().chain(programs).collect()
-}
-
-/// The path in the output of `reg query`.
-#[cfg(windows)]
-fn registry_value(output: &str) -> Option<PathBuf> {
-    let value = output.lines().find_map(|line| line.split_once("REG_SZ"))?.1.trim();
-    (!value.is_empty()).then(|| PathBuf::from(value))
 }
 
 pub fn find_games() -> Vec<(Game, PathBuf)> {
