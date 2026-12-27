@@ -10,6 +10,9 @@ pub struct Monster {
     pub title: String,
     /// Made for an arena of its own.
     pub boss: bool,
+    /// Names of the files that it is drawn from.
+    pub def: String,
+    pub texture: String,
 }
 
 impl Monster {

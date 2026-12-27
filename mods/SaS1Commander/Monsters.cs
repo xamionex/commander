@@ -43,7 +43,7 @@ namespace Commander
         public static IEnumerable<MonsterKind> Kinds()
         {
             return MonsterCatalog.catalog.Where(m => m != null && !string.IsNullOrEmpty(m.name) && IsMonster(m))
-                .Select(m => new MonsterKind { Name = m.name, Title = Title(m), Boss = Bosses.Contains(m.name) });
+                .Select(m => new MonsterKind { Name = m.name, Title = Title(m), Boss = Bosses.Contains(m.name), Def = m.def, Texture = m.texture });
         }
 
         private static bool IsMonster(MonsterDef monster) { return monster.type == Monster || monster.type == Mimic; }

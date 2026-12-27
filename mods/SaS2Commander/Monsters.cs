@@ -27,7 +27,7 @@ namespace Commander
         public static IEnumerable<MonsterKind> Kinds()
         {
             return MonsterCatalog.monsterDef.Where(m => m.type == Monster && !string.IsNullOrEmpty(m.name) && !m.gameMonster.dummy && !IsPart(m))
-                .Select(m => new MonsterKind { Name = m.name, Title = Title(m), Boss = m.gameMonster.mage || m.flags.Contains(BossFlag) });
+                .Select(m => new MonsterKind { Name = m.name, Title = Title(m), Boss = m.gameMonster.mage || m.flags.Contains(BossFlag), Def = m.def, Texture = m.texture });
         }
 
         /// <summary>The Four Divines and their masks only move in their own arena. The shades of the Sapblood Heart die without it.</summary>

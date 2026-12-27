@@ -11,7 +11,9 @@ namespace Commander
         public string Title;
         /// <summary>Made for a place of its own, so it can behave oddly somewhere else.</summary>
         public bool Boss;
+        /// <summary>Names of the files that it is drawn from. The app makes a picture out of them.</summary>
+        public string Def, Texture;
 
-        public Dictionary<string, object> ToJson() { return JsonWriter.Obj("name", Name, "title", Title, "boss", Boss); }
+        public Dictionary<string, object> ToJson() { return JsonWriter.Obj("name", Name, "title", Title, "boss", Boss, "def", Def ?? "", "texture", Texture ?? ""); }
     }
 }

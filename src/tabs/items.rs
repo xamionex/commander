@@ -2,12 +2,14 @@
 
 use super::{Filter, SIDE, add_to_kit, amount_field, amount_is_for, button_row, center_text, details, header, level_field, most_of, nothing_chosen, why_off, wish_button};
 use crate::catalog::Item;
-use crate::grid::{self, Section, Selection, Tile};
+use crate::grid::{Selection, group};
 use crate::icons::Icons;
 use crate::kits::KitItem;
 use crate::session::Session;
 use egui::Ui;
 use sas_parser::Game;
+use sas_ui::TileStyle;
+use sas_ui::tiles::{TileEntry, TileGrid};
 use serde_json::json;
 
 pub struct ItemsTab {
@@ -35,7 +37,7 @@ impl ItemsTab {
         self.selection.clear();
     }
 
-    pub fn ui(&mut self, ui: &mut Ui, session: &mut Session, icons: &Icons) {
+    pub fn ui(&mut self, ui: &mut Ui, session: &mut Session, icons: &Icons, style: &TileStyle) {
         if session.catalog.items.is_empty() {
             center_text(ui, "Start the game with the mod to see its items here.");
             return;
@@ -44,19 +46,13 @@ impl ItemsTab {
         ui.add_space(4.0);
         egui::Panel::right("chosen items").exact_size(SIDE).show(ui, |ui| self.side(ui, session, icons));
         egui::CentralPanel::default().show(ui, |ui| {
-            let catalog = &session.catalog;
-            let sections: Vec<_> = catalog
-                .filter(&self.filter.search, self.filter.kind)
-                .into_iter()
-                .map(|(title, items)| {
-                    let tile = |i: usize| Tile { title: &catalog.items[i].title, image: catalog.items[i].image, count: 0, badge: None, note: None };
-                    Section { title: title.to_string(), tiles: items.into_iter().map(|i| (i, tile(i))).collect() }
-                })
-                .collect();
-            if sections.is_empty() {
+            let items = &session.catalog.items;
+            let found = session.catalog.filter(&self.filter.search, self.filter.kind).into_iter();
+            let groups: Vec<_> = found.map(|(title, found)| group(title, found.into_iter().map(|i| TileEntry::new(i, &items[i].title)).collect())).collect();
+            if groups.is_empty() {
                 center_text(ui, "Nothing found.");
             }
-            grid::show(ui, &sections, icons, &mut self.selection);
+            self.selection.show(ui, TileGrid::new(style), &groups, |entry| icons.tile(items[entry.id].image));
         });
     }
 

@@ -1,14 +1,17 @@
 //! What the player carries and has in storage, to change or remove it.
 
-use super::{Filter, SIDE, add_to_kit, amount_field, button_row, center_text, details, header, is_artifact, level_badge, level_field, nothing_chosen, why_off, wish_button};
+use super::{Filter, SIDE, add_to_kit, amount_field, button_row, center_text, details, header, is_artifact, item_tile, level_field, nothing_chosen, why_off, wish_button};
 use crate::catalog::{Item, kind_title};
-use crate::grid::{self, Section, Selection, Tile};
+use crate::grid::{Selection, group};
 use crate::icons::Icons;
 use crate::kits::KitItem;
 use crate::session::{BagItem, Session};
-use egui::{RichText, Ui};
+use egui::{Color32, RichText, Ui};
 use sas_parser::Game;
+use sas_ui::TileStyle;
+use sas_ui::tiles::{TileEntry, TileGrid, TileGroup};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 
 #[derive(Default)]
 pub struct BagTab {
@@ -32,7 +35,7 @@ impl BagTab {
         self.asking = false;
     }
 
-    pub fn ui(&mut self, ui: &mut Ui, session: &mut Session, icons: &Icons) {
+    pub fn ui(&mut self, ui: &mut Ui, session: &mut Session, icons: &Icons, style: &TileStyle) {
         if let Some(reason) = session.why_not().filter(|_| session.bag.is_empty()) {
             center_text(ui, reason);
             return;
@@ -55,39 +58,39 @@ impl BagTab {
         self.selection.keep(|slot| session.bag.iter().any(|item| item.slot == slot && item.stored == storage));
         egui::Panel::right("chosen in bag").exact_size(SIDE).show(ui, |ui| self.side(ui, session, icons));
         egui::CentralPanel::default().show(ui, |ui| {
-            let sections = self.sections(session);
-            if sections.is_empty() {
+            let (groups, places) = self.groups(session);
+            if groups.is_empty() {
                 center_text(ui, "Nothing here.");
             }
-            grid::show(ui, &sections, icons, &mut self.selection);
+            self.selection.show(ui, TileGrid::new(style), &groups, |entry| {
+                let (place, item) = places[&entry.id];
+                item_tile(icons, item, place.count, place.level)
+            });
         });
     }
 
-    /// Only the main categories, because a bag has few things of every sort.
-    fn sections<'a>(&self, session: &'a Session) -> Vec<Section<'a>> {
+    /// What is in the bag or storage, by slot. Only the main categories, because a bag has few things of every sort.
+    fn groups<'a>(&self, session: &'a Session) -> (Vec<TileGroup>, HashMap<usize, (&'a BagItem, &'a Item)>) {
         let catalog = &session.catalog;
-        let tile = |place: &BagItem, item: &'a Item| Tile {
-            title: &item.title,
-            image: item.image,
-            count: place.count,
-            badge: level_badge(item, place.level),
-            note: match place {
-                BagItem { worn: true, .. } => Some("equipped"),
-                BagItem { count: 0, .. } => Some("empty"),
-                _ => None,
-            },
-        };
-        let mut sections: Vec<Section> = Vec::new();
+        let mut places = HashMap::new();
+        let mut kinds: Vec<(&str, Vec<TileEntry>)> = Vec::new();
         for item in catalog.filter(&self.filter.search, self.filter.kind).into_iter().flat_map(|(_, items)| items).map(|i| &catalog.items[i]) {
-            let tiles = session.bag.iter().filter(|place| place.name == item.name && place.stored == self.storage).map(|place| (place.slot, tile(place, item)));
-            let title = kind_title(session.game, item.kind);
-            match sections.last_mut() {
-                Some(section) if section.title == title => section.tiles.extend(tiles),
-                _ => sections.push(Section { title: title.to_string(), tiles: tiles.collect() }),
+            for place in session.bag.iter().filter(|place| place.name == item.name && place.stored == self.storage) {
+                places.insert(place.slot, (place, item));
+                let note = match place {
+                    BagItem { worn: true, .. } => Some("equipped"),
+                    BagItem { count: 0, .. } => Some("empty"),
+                    _ => None,
+                };
+                let entry = TileEntry::new(place.slot, &item.title).note(note.map(|note| (note, Color32::GRAY)));
+                let kind = kind_title(session.game, item.kind);
+                match kinds.last_mut() {
+                    Some((last, entries)) if *last == kind => entries.push(entry),
+                    _ => kinds.push((kind, vec![entry])),
+                }
             }
         }
-        sections.retain(|section| !section.tiles.is_empty());
-        sections
+        (kinds.into_iter().map(|(kind, entries)| group(kind, entries)).collect(), places)
     }
 
     fn side(&mut self, ui: &mut Ui, session: &mut Session, icons: &Icons) {

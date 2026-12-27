@@ -2,7 +2,7 @@
 
 use crate::world::Spot;
 use sas_parser::Game;
-use sas_ui::Theme;
+use sas_ui::{Theme, TileStyles};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, TryLockError};
@@ -20,6 +20,8 @@ pub struct Config {
     pub sas1_spots: Vec<Spot>,
     pub sas2_spots: Vec<Spot>,
     pub theme: Option<Theme>,
+    /// How the tiles of items and monsters look.
+    pub style: TileStyles,
     /// Whether to ask GitHub for a newer Commander at every start. Nothing until the user has answered.
     pub check_updates: Option<bool>,
     /// Whether to install a newer version without asking again. None until the user has answered.

@@ -13,6 +13,7 @@ use crate::icons::Icons;
 use crate::kits::{KitItem, Kits};
 use egui::{RichText, Ui, vec2};
 use sas_parser::Game;
+use sas_ui::tiles::{Badge, Corner, Tile};
 
 /// Width of the panel on the right that shows what is chosen.
 const SIDE: f32 = 310.0;
@@ -59,9 +60,12 @@ fn is_artifact(item: &Item) -> bool {
     item.last_level > 10
 }
 
-/// Short text for a level on a tile. Nothing for level 0.
-fn level_badge(item: &Item, level: u32) -> Option<String> {
-    (level > 0).then(|| if is_artifact(item) { format!("T{level}") } else { format!("+{level}") })
+/// The picture of an item, with how many there are and their level.
+fn item_tile(icons: &Icons, item: &Item, count: u32, level: u32) -> Tile {
+    let count = (count > 1).then(|| Badge::new(Corner::TopRight, count.to_string()));
+    let level_text = || if is_artifact(item) { format!("T{level}") } else { format!("+{level}") };
+    let level = (level > 0).then(|| Badge::new(Corner::BottomRight, level_text()));
+    Tile { badges: count.into_iter().chain(level).collect(), ..icons.tile(item.image) }
 }
 
 fn nothing_chosen(ui: &mut Ui) {
@@ -69,19 +73,30 @@ fn nothing_chosen(ui: &mut Ui) {
     ui.label(RichText::new(grid::HELP).weak());
 }
 
-/// Picture and name of what is chosen. The height is always the same, so the fields below never move.
+/// Picture and name of the chosen items.
 fn header(ui: &mut Ui, icons: &Icons, catalog: &Catalog, items: &[&Item]) {
+    match items {
+        [item] => picture_header(ui, Some(icons.tile(item.image)), &item.title, catalog.group_of(&item.name)),
+        _ => picture_header(ui, None, &format!("{} items chosen", items.len()), ""),
+    }
+}
+
+/// What is chosen, with a line below its name. The height is always the same, so the fields below never move.
+fn picture_header(ui: &mut Ui, tile: Option<Tile>, title: &str, line: &str) {
     let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), PICTURE), egui::Sense::hover());
     let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(area).layout(egui::Layout::left_to_right(egui::Align::Min)));
-    let [item] = items else {
-        ui.label(RichText::new(format!("{} items chosen", items.len())).strong().size(16.0));
-        return;
-    };
-    let (rect, _) = ui.allocate_exact_size(vec2(PICTURE, PICTURE), egui::Sense::hover());
-    icons.paint(&ui, rect, item.image);
+    if let Some(tile) = tile {
+        let (rect, _) = ui.allocate_exact_size(vec2(PICTURE, PICTURE), egui::Sense::hover());
+        if let Some(picture) = tile.picture {
+            picture.paint_in(&ui, rect);
+        } else if !tile.loading {
+            let font = egui::FontId::proportional(PICTURE * 0.5);
+            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "?", font, ui.visuals().weak_text_color());
+        }
+    }
     ui.vertical(|ui| {
-        ui.label(RichText::new(&item.title).strong().size(16.0));
-        ui.label(RichText::new(catalog.group_of(&item.name)).weak());
+        ui.label(RichText::new(title).strong().size(16.0));
+        ui.label(RichText::new(line).weak());
     });
 }
 

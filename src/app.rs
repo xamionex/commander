@@ -3,6 +3,7 @@
 use crate::config::{self, Config};
 use crate::icons::Icons;
 use crate::mods::{self, ModState};
+use crate::monster_pictures::MonsterPictures;
 use crate::session::{Event, Session};
 use crate::steam;
 use crate::tabs::{bag::BagTab, effects::EffectsTab, items::ItemsTab, kits::KitsTab, monsters::MonstersTab, travel::TravelTab};
@@ -10,14 +11,14 @@ use crate::update::APP;
 use crate::world::add_spot;
 use egui::{Color32, RichText};
 use sas_parser::Game;
-use sas_ui::{Theme, ThemeEditorState, UPDATES, UpdateSettings, Updates, show_theme_window};
+use sas_ui::{StyleWindow, Theme, ThemeEditorState, UPDATES, UpdateSettings, Updates, show_theme_window};
 use std::path::PathBuf;
 
 const GOOD: Color32 = Color32::from_rgb(90, 190, 90);
 /// How often to look whether BepInEx or the mod were installed in the meantime, in seconds.
 const MOD_CHECK: f64 = 2.0;
 /// Space the buttons on the right of the top bar need. With less they get their own row, so they never cover the status.
-const RIGHT_WIDTH: f32 = 430.0;
+const RIGHT_WIDTH: f32 = 480.0;
 /// How long an answer of the game stays, in seconds.
 const ANSWER_TIME: f64 = 10.0;
 
@@ -41,6 +42,7 @@ pub struct CommanderApp {
     folder: Option<PathBuf>,
     session: Session,
     icons: Icons,
+    monster_pictures: MonsterPictures,
     tab: Tab,
     items: ItemsTab,
     bag: BagTab,
@@ -60,6 +62,9 @@ pub struct CommanderApp {
     theme: Theme,
     theme_open: bool,
     theme_editor: ThemeEditorState,
+    style_window: StyleWindow,
+    /// The look changed, but the user still holds the mouse button, for example on a slider.
+    look_unsaved: bool,
 }
 
 impl CommanderApp {
@@ -82,6 +87,7 @@ impl CommanderApp {
             folder: None,
             session: Session::new(game, None, || {}),
             icons: Icons::default(),
+            monster_pictures: MonsterPictures::default(),
             tab: Tab::default(),
             items: ItemsTab::default(),
             bag: BagTab::default(),
@@ -97,6 +103,8 @@ impl CommanderApp {
             note: None,
             theme_open: false,
             theme_editor: ThemeEditorState::default(),
+            style_window: StyleWindow::default(),
+            look_unsaved: false,
         };
         app.open_game(game, &cc.egui_ctx);
         app
@@ -111,6 +119,7 @@ impl CommanderApp {
         self.folder = self.config.game_folder(game).filter(|folder| folder.is_dir()).cloned();
         self.check_mod();
         self.icons = self.folder.as_ref().map(|folder| Icons::load(game, folder, ctx)).unwrap_or_default();
+        self.monster_pictures = self.folder.as_ref().map(|folder| MonsterPictures::load(game, folder, ctx)).unwrap_or_default();
         let wake = ctx.clone();
         self.session = Session::new(game, self.folder.as_deref().map(mods::config_folder), move || wake.request_repaint());
         self.answer = None;
@@ -272,6 +281,9 @@ impl CommanderApp {
 
     fn right_buttons(&mut self, ui: &mut egui::Ui) {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui.button("Style").clicked() {
+                self.style_window.open = true;
+            }
             if ui.button("Theme").clicked() {
                 self.theme_open = true;
             }
@@ -344,6 +356,7 @@ impl eframe::App for CommanderApp {
         let now = ui.input(|i| i.time);
         self.read_game(now);
         self.icons.update();
+        self.monster_pictures.update();
         if matches!(self.installed, ModState::NoBepInEx | ModState::Missing) && now >= self.next_mod_check {
             self.next_mod_check = now + MOD_CHECK;
             self.check_mod();
@@ -369,11 +382,12 @@ impl eframe::App for CommanderApp {
                 }
             });
             ui.separator();
+            let style = &self.config.style;
             match self.tab {
-                Tab::Items => self.items.ui(ui, &mut self.session, &self.icons),
-                Tab::Bag => self.bag.ui(ui, &mut self.session, &self.icons),
-                Tab::Kits => self.kits.ui(ui, &mut self.session, &self.icons),
-                Tab::Monsters => self.monsters.ui(ui, &mut self.session),
+                Tab::Items => self.items.ui(ui, &mut self.session, &self.icons, &style.items),
+                Tab::Bag => self.bag.ui(ui, &mut self.session, &self.icons, &style.items),
+                Tab::Kits => self.kits.ui(ui, &mut self.session, &self.icons, &style.items),
+                Tab::Monsters => self.monsters.ui(ui, &mut self.session, &mut self.monster_pictures, style.monsters()),
                 Tab::Effects => self.effects.ui(ui, &mut self.session),
                 Tab::Travel => {
                     if self.travel.ui(ui, &mut self.session, self.config.spots(self.game)) {
@@ -386,10 +400,14 @@ impl eframe::App for CommanderApp {
         if response.reset_default {
             self.config.theme = None;
             Theme::reset_context(ui.ctx());
-            self.save_config();
         } else if response.changed {
             self.config.theme = Some(self.theme.clone());
             self.theme.apply(ui.ctx());
+        }
+        let new_style = self.style_window.show(ui.ctx(), &mut self.config.style);
+        self.look_unsaved |= response.reset_default || response.changed || new_style;
+        if self.look_unsaved && !ui.ctx().egui_is_using_pointer() {
+            self.look_unsaved = false;
             self.save_config();
         }
     }

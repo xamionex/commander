@@ -1,13 +1,15 @@
 //! Lists of items that are given together, with one click or with a key in the game.
 
-use super::{SIDE, amount_field, amount_is_for, button_row, center_text, details, header, level_badge, level_field, most_of, nothing_chosen, row_button};
-use crate::catalog::{Catalog, Item};
-use crate::grid::{self, Section, Selection, Tile};
+use super::{SIDE, amount_field, amount_is_for, button_row, center_text, details, header, item_tile, level_field, most_of, nothing_chosen, row_button};
+use crate::catalog::Item;
+use crate::grid::{Selection, group};
 use crate::icons::Icons;
 use crate::kits::{KitItem, NO_KEY, key_label, keys};
 use crate::session::Session;
-use egui::{RichText, Ui};
+use egui::{Color32, RichText, Ui};
 use sas_parser::Game;
+use sas_ui::TileStyle;
+use sas_ui::tiles::{Tile, TileEntry, TileGrid};
 
 /// Width of the list of kits on the left.
 const LIST: f32 = 230.0;
@@ -28,12 +30,12 @@ impl KitsTab {
         self.asking = false;
     }
 
-    pub fn ui(&mut self, ui: &mut Ui, session: &mut Session, icons: &Icons) {
+    pub fn ui(&mut self, ui: &mut Ui, session: &mut Session, icons: &Icons, style: &TileStyle) {
         let before = session.kits.list.clone();
         egui::Panel::left("kits").exact_size(LIST).show(ui, |ui| self.list(ui, session));
         if self.open < session.kits.list.len() {
             egui::Panel::right("chosen in kit").exact_size(SIDE).show(ui, |ui| self.side(ui, session, icons));
-            egui::CentralPanel::default().show(ui, |ui| self.kit(ui, session, icons));
+            egui::CentralPanel::default().show(ui, |ui| self.kit(ui, session, icons, style));
         } else {
             egui::CentralPanel::default().show(ui, |ui| center_text(ui, "Make a kit here, or with \"Add to kit\" in the Items and Bag tabs."));
         }
@@ -73,7 +75,7 @@ impl KitsTab {
     }
 
     /// Name, key and items of the open kit.
-    fn kit(&mut self, ui: &mut Ui, session: &mut Session, icons: &Icons) {
+    fn kit(&mut self, ui: &mut Ui, session: &mut Session, icons: &Icons, style: &TileStyle) {
         let catalog = &session.catalog;
         let used = &session.used_keys;
         let kit = &mut session.kits.list[self.open];
@@ -127,8 +129,15 @@ impl KitsTab {
             center_text(ui, "This kit is empty. Choose items in the Items or Bag tab and press \"Add to kit\".");
             return;
         }
-        let sections = [Section { title: "Items".to_string(), tiles: kit.items.iter().map(|item| tile(catalog, item)).enumerate().collect() }];
-        grid::show(ui, &sections, icons, &mut self.selection);
+        let entries = kit.items.iter().enumerate().map(|(place, item)| match catalog.find(&item.name) {
+            Some(known) => TileEntry::new(place, &known.title),
+            None => TileEntry::new(place, &item.name).note(Some(("missing", Color32::GRAY))),
+        });
+        let grid = TileGrid::new(style).fill_window();
+        self.selection.show(ui, grid, &[group("Items", entries.collect())], |entry| {
+            let item = &kit.items[entry.id];
+            catalog.find(&item.name).map_or_else(Tile::default, |known| item_tile(icons, known, item.count, item.level))
+        });
     }
 
     /// Amount and level of the chosen items. Changes are saved at once.
@@ -176,12 +185,5 @@ impl KitsTab {
             });
             self.selection.clear();
         }
-    }
-}
-
-fn tile<'a>(catalog: &'a Catalog, item: &'a KitItem) -> Tile<'a> {
-    match catalog.find(&item.name) {
-        Some(known) => Tile { title: &known.title, image: known.image, count: item.count, badge: level_badge(known, item.level), note: None },
-        None => Tile { title: &item.name, image: -1, count: item.count, badge: None, note: Some("missing") },
     }
 }

@@ -1,8 +1,9 @@
 //! The item pictures from the files of the game, and the ones that Resalinated adds.
 
-use egui::{Color32, Rect, TextureHandle, pos2};
+use egui::{Rect, TextureHandle, pos2};
 use sas_parser::Game;
 use sas_parser::xnb_loader::load_texture_from_path;
+use sas_ui::tiles::{Picture, Tile};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
 
@@ -48,7 +49,8 @@ impl Icons {
         let (sender, loading) = channel();
         let (folder, ctx) = (folder.to_path_buf(), ctx.clone());
         std::thread::spawn(move || {
-            let sheet = Sheet::load(&ctx, "items", load_texture_from_path(&sheet_file(&folder).to_string_lossy()));
+            let sheet = game_files(&folder).join("Content/gfx/items.xnb");
+            let sheet = Sheet::load(&ctx, "items", load_texture_from_path(&sheet.to_string_lossy()));
             let modded = Sheet::load(&ctx, "modded items", image::open(modded_file(game, &folder)).map(|image| image.to_rgba8()).map_err(|e| e.to_string()));
             let _ = sender.send((sheet, modded));
             ctx.request_repaint();
@@ -63,18 +65,10 @@ impl Icons {
         }
     }
 
-    /// Draw a picture, or a question mark when there is none.
-    pub fn paint(&self, ui: &egui::Ui, rect: Rect, image: i32) {
-        match self.find(image) {
-            Some((sheet, part)) => {
-                ui.painter().image(sheet.texture.id(), rect, part, Color32::WHITE);
-            }
-            None if self.loading.is_some() => {}
-            None => {
-                let font = egui::FontId::proportional(rect.height() * 0.5);
-                ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "?", font, ui.visuals().weak_text_color());
-            }
-        }
+    /// A tile with this picture.
+    pub fn tile(&self, image: i32) -> Tile {
+        let picture = self.find(image).map(|(sheet, part)| Picture::cell(sheet.texture.id(), part));
+        Tile { loading: self.loading.is_some(), ..Tile::new(picture) }
     }
 
     fn find(&self, image: i32) -> Option<(&Sheet, Rect)> {
@@ -106,12 +100,14 @@ fn capacity(game: Game, width: u32, height: u32) -> u32 {
     }
 }
 
-fn sheet_file(folder: &Path) -> PathBuf {
-    let sheet = Path::new("Content/gfx/items.xnb");
-    // On macOS the files are inside the app that lies in the game folder.
-    let inside_app = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path().join("Contents/Resources").join(sheet)).find(|path| path.is_file());
-    let direct = folder.join(sheet);
-    if direct.is_file() { direct } else { inside_app.unwrap_or(direct) }
+/// The folder with the files of the game. On macOS that is inside the app that lies in the game folder.
+pub fn game_files(folder: &Path) -> PathBuf {
+    let has_files = |folder: &Path| folder.join("Content/gfx").is_dir();
+    if has_files(folder) {
+        return folder.to_path_buf();
+    }
+    let inside_apps = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path().join("Contents/Resources"));
+    inside_apps.into_iter().find(|folder| has_files(folder)).unwrap_or_else(|| folder.to_path_buf())
 }
 
 fn modded_file(game: Game, folder: &Path) -> PathBuf {

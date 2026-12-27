@@ -8,6 +8,7 @@ mod icons;
 mod kits;
 mod link;
 mod mods;
+mod monster_pictures;
 mod session;
 mod steam;
 mod tabs;
