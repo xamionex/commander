@@ -9,9 +9,12 @@ It is an app next to the game, and everything in it only works while a save is l
 - Kits: lists of items that you get with one click, or with a key in the game. The keys also work while the app is closed.
 - Monsters: put any monster or boss in front of you, or kill all enemies near you.
   A few of Salt and Sacrifice are missing, like The Four Divines, because they only work in their own arena.
-- Effects: give yourself good and bad effects for up to an hour, and end them.
+- Effects: give yourself good and bad effects for up to an hour, until you die, or for good, and end them.
+  Persistent effects belong to one character. They come back after dying and loading, also while the app is closed. During invasions they are off.
 - Travel: go to any sanctuary or shrine in Salt and Sanctuary, or to any checkpoint of the area in Salt and Sacrifice.
   You can also save the spot where you stand and jump back to it later.
+
+The Style button at the top changes how items and monsters look, with five types to pick from and your own sizes.
 
 Health, stamina, money, salt and attributes are not in here, because DevTools for [Salt and Sanctuary](https://github.com/xamionex/SaS1DevTools) and [Salt and Sacrifice](https://github.com/xamionex/SaS2DevTools) has them.
 
