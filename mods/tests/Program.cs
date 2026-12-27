@@ -28,6 +28,7 @@ namespace Commander
             KeySettings();
             Ground();
             SaveCopies();
+            Kept();
             Connection();
             Console.WriteLine(_failed == 0 ? "Everything works" : _failed + " failed");
             return _failed == 0 ? 0 : 1;
@@ -49,6 +50,27 @@ namespace Commander
             Check("JSON is read back the same", JsonWriter.Write(MiniJson.Parse(text)) == text);
             Check("endless brackets are refused", Throws<FormatException>(() => MiniJson.Parse(new string('[', 1000000))));
             Check("many short lists are fine", MiniJson.AsArray(MiniJson.Parse("[" + string.Join(",", Enumerable.Repeat("[[1]]", 1000)) + "]")).Count == 1000);
+        }
+
+        private static void Kept()
+        {
+            var all = new KeptEffects();
+            var kept = all.Enter("dat1", "A", 100);
+            kept.Keep(3, KeptBy.UntilDeath);
+            kept.Keep(5, KeptBy.Persistent);
+            Check("an effect is kept the way it was given last", kept.How(3) == KeptBy.UntilDeath && kept.How(5) == KeptBy.Persistent && kept.How(4) == "");
+            Check("an unknown way is refused", Throws<Refusal>(() => kept.Keep(4, "x")));
+            Check("death ends only what lasts until death", kept.EndUntilDeath() && kept.All.SequenceEqual(new[] { 5 }) && !kept.EndUntilDeath());
+            kept.Keep(3, KeptBy.UntilDeath);
+            var text = all.Write();
+            Check("only persistent effects are written", !text.Contains("\"id\":3") && text.Contains("\"id\":5"));
+            KeptEffects Read() { var read = new KeptEffects(); read.Read(text); return read; }
+            Check("they come back for the same character", Read().Enter("dat1", "A", 100).Lasting.SequenceEqual(new[] { 5 }) && Read().Enter("dat1", "A", 5000).All.Length == 1);
+            Check("a new character in the same slot has none", Read().Enter("dat1", "B", 200).All.Length == 0 && Read().Enter("dat1", "A", 0).All.Length == 0);
+            Check("another slot has none", Read().Enter("dat2", "A", 200).All.Length == 0);
+            kept.End(5);
+            Check("a cleared effect is not written", !all.Write().Contains("dat1"));
+            Check("a broken file is noticed", Throws<FormatException>(() => new KeptEffects().Read("[]")));
         }
 
         private static void Requests()

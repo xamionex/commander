@@ -72,10 +72,14 @@ pub enum Event {
     Spot(Spot),
 }
 
+/// An effect that the player has now.
 #[derive(Deserialize)]
-struct ActiveEffect {
+pub struct ActiveEffect {
     id: u32,
-    seconds: u32,
+    pub seconds: u32,
+    /// "death" or "persistent" when it stays without a time.
+    #[serde(default)]
+    pub keep: String,
 }
 
 /// A list in a message. Entries that can't be read are left out.
@@ -103,8 +107,8 @@ pub struct Session {
     pub effects: Vec<Effect>,
     /// The longest time for an effect.
     pub most_seconds: u32,
-    /// The effects that the player has now, with the seconds that are left.
-    pub active: HashMap<u32, u32>,
+    /// The effects that the player has now, by their id.
+    pub active: HashMap<u32, ActiveEffect>,
     /// Where the player can travel to, sorted by title, and the area that this list is for.
     places: Vec<Place>,
     places_area: String,
@@ -293,7 +297,7 @@ impl Session {
                 self.most_seconds = most("most_seconds");
                 self.effects = list(&mut message["effects"]);
             }
-            Some("active") if is_watched => self.active = list::<ActiveEffect>(&mut message["effects"]).into_iter().map(|effect| (effect.id, effect.seconds)).collect(),
+            Some("active") if is_watched => self.active = list::<ActiveEffect>(&mut message["effects"]).into_iter().map(|effect| (effect.id, effect)).collect(),
             Some("places") => {
                 self.places_area = text("area");
                 self.places = list(&mut message["places"]);
@@ -425,7 +429,7 @@ mod tests {
             json!({ "type": "active", "player": 0, "effects": [{ "id": 4, "seconds": 12 }] }),
             json!({ "type": "places", "area": "", "places": [{ "id": 3, "title": "Shore", "kind": "Shrine", "known": false }] }),
         ]);
-        assert_eq!(session.active.get(&4), Some(&12));
+        assert_eq!(session.active.get(&4).map(|effect| effect.seconds), Some(12));
         assert_eq!(session.places().len(), 1);
         session.on_message(players(&[]));
         assert!(session.active.is_empty() && session.places().is_empty());

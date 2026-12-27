@@ -29,7 +29,7 @@ namespace Commander
             OnWeapon(CharBuffs.BUFF_TAR_POISON, "Poison weapon", "Your hits poison enemies."),
             OnWeapon(CharBuffs.BUFF_TAR_LIGHT, "Lightning weapon", "Your hits shock enemies."),
             OnWeapon(CharBuffs.BUFF_TAR_DARK, "Dark weapon", "Your hits curse enemies."),
-            new EffectKind(CharBuffs.BUFF_AMPED_WEAPON, "Stronger weapon", "Your weapon does half more damage. Ends when you switch weapons."),
+            new EffectKind(CharBuffs.BUFF_AMPED_WEAPON, "Stronger weapon", "Your weapon does half more damage. With a time it ends when you switch weapons."),
             new EffectKind(CharBuffs.BUFF_BLESS, "Blessing", "A quarter more damage and 25 more defense."),
             new EffectKind(CharBuffs.BUFF_VAMPIRE, "Vampirism", "Your hits heal you for 5% of their damage."),
             new EffectKind(CharBuffs.BUFF_STAMINA, "Endurance", "Stamina comes back faster."),
@@ -44,7 +44,7 @@ namespace Commander
             new EffectKind(CharBuffs.DEBUFF_CONFUSED, "Confused", "Left and right are swapped, and so are jump and roll.") { Bad = true }
         };
 
-        private static EffectKind OnWeapon(int id, string title, string about) { return new EffectKind(id, title, about + " Ends when you switch weapons.") { OnWeapon = true }; }
+        private static EffectKind OnWeapon(int id, string title, string about) { return new EffectKind(id, title, about + " With a time it ends when you switch weapons.") { OnWeapon = true }; }
         private static EffectKind Harmful(int id, string title, string about) { return new EffectKind(id, title, about) { Bad = true, Hurts = true }; }
 
         /// <summary>Start an effect, also when it is already there.</summary>

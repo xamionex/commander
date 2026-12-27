@@ -60,6 +60,7 @@ namespace Commander
         private readonly BagKeeper _bag;
         private readonly KitKeeper _kits;
         private readonly MonsterKeeper _monsters;
+        private readonly EffectKeeper _keeper;
         private readonly EffectGiver _effects;
         private readonly Traveler _travel;
         private readonly UsedKeys _usedKeys;
@@ -79,7 +80,8 @@ namespace Commander
             _bag = new BagKeeper(this, _items);
             _kits = new KitKeeper(this, Path.Combine(folder, "kits.json"));
             _monsters = new MonsterKeeper(this);
-            _effects = new EffectGiver(this);
+            _keeper = new EffectKeeper(this, Path.Combine(folder, "effects.json"));
+            _effects = new EffectGiver(this, _keeper);
             _travel = new Traveler(this);
             _usedKeys = new UsedKeys(this, Path.Combine(folder, "keys.json"));
             _wishes = new Dictionary<string, Wish>
@@ -99,6 +101,7 @@ namespace Commander
             Link = new LiveLink(Path.Combine(folder, "link.json"), log);
             Link.Start();
             _kits.Load();
+            _keeper.Load();
         }
 
         /// <summary>Called on every frame, also in menus.</summary>
@@ -108,6 +111,7 @@ namespace Commander
             if (_inWorld && !inWorld) LeaveWorld();
             if (!_inWorld && inWorld) EnterWorld();
             _inWorld = inWorld;
+            _keeper.Update(Now);
             for (var message = Link.Receive(); message != null; message = Link.Receive()) OnMessage(message);
             var person = Watched;
             _kits.Update(person);
@@ -309,6 +313,6 @@ namespace Commander
             if (_messages.Count > 0) Api.DrawLines(_messages.Select(m => m.Key).ToArray());
         }
 
-        private static double Now { get { return System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency; } }
+        public static double Now { get { return System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency; } }
     }
 }

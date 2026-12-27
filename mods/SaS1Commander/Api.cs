@@ -78,6 +78,9 @@ namespace Commander
 
         public static string SaveFile(Player player) { return player.dataIdx < 0 ? null : Path.Combine(SaveFolder(), "dat" + player.dataIdx + ".slv"); }
 
+        /// <summary>Seconds that this character was played, up to the last save.</summary>
+        public static double PlayTime(Player player) { return player.elapsedTimeTicks / (double)TimeSpan.TicksPerSecond; }
+
         /// <summary>Keep the game from writing a save for a moment, with its own lock. False when it takes too long.</summary>
         public static bool HoldSaving() { return Monitor.TryEnter(StorageJobMgr.jobSemaphore, 1000); }
         public static void AllowSaving() { Monitor.Exit(StorageJobMgr.jobSemaphore); }

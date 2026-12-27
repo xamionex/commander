@@ -78,6 +78,9 @@ namespace Commander
             return slot < 0 ? null : Path.Combine(StorageJob.GetSaveDir(), "dat" + slot + ".slv");
         }
 
+        /// <summary>Seconds that this character was played.</summary>
+        public static double PlayTime(Player player) { return player.stats.timePlayed; }
+
         /// <summary>Wait until the game has written its save. False when it takes too long. It only starts the next one in its own update, so nothing has to stop it.</summary>
         public static bool HoldSaving() { return SpinWait.SpinUntil(() => !StorageJobMgr.busy, 1000); }
         public static void AllowSaving() { }

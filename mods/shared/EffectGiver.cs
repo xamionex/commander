@@ -10,9 +10,17 @@ namespace Commander
         private const int MostSeconds = 3600;
 
         private readonly GameHost _host;
+        private readonly EffectKeeper _keeper;
         private string _sent;
 
-        public EffectGiver(GameHost host) { _host = host; }
+        public EffectGiver(GameHost host, EffectKeeper keeper)
+        {
+            _host = host;
+            _keeper = keeper;
+        }
+
+        /// <summary>The most seconds that this effect can have right now.</summary>
+        public static int Longest(EffectKind kind) { return Online.Active ? Math.Min(MostSeconds, kind.MostOnline) : MostSeconds; }
 
         /// <summary>The app has nothing yet, so send the active effects again.</summary>
         public void Forget() { _sent = null; }
@@ -29,8 +37,10 @@ namespace Commander
             var active = new List<Dictionary<string, object>>();
             foreach (var kind in Effects.Kinds)
             {
-                float seconds = Effects.SecondsLeft(person.Character, kind);
-                if (seconds > 0f) active.Add(JsonWriter.Obj("id", kind.Id, "seconds", Math.Ceiling(seconds)));
+                var keep = _keeper.How(person, kind);
+                // The seconds of a kept effect mean nothing, and it can be away for a moment.
+                float seconds = keep == "" ? Effects.SecondsLeft(person.Character, kind) : 0f;
+                if (seconds > 0f || keep != "") active.Add(JsonWriter.Obj("id", kind.Id, "seconds", Math.Ceiling(seconds), "keep", keep));
             }
             var message = JsonWriter.Obj("type", "active", "player", person.Id, "effects", active);
             var text = JsonWriter.Write(message);
@@ -42,10 +52,13 @@ namespace Commander
         public string Give(Person person, Request request)
         {
             var kind = Find(request);
-            int seconds = request.Whole("seconds", 1, Online.Active ? Math.Min(MostSeconds, kind.MostOnline) : MostSeconds);
-            if (kind.OnWeapon)
-                foreach (var other in Effects.Kinds.Where(k => k.OnWeapon)) Effects.Clear(person.Character, other.Id);
+            var keep = request.Text("keep");
+            if (keep != "" && keep != KeptBy.UntilDeath && keep != KeptBy.Persistent) throw new Refusal("This version of the mod can't keep an effect like this");
+            int seconds = keep == "" ? request.Whole("seconds", 1, Longest(kind)) : Longest(kind);
+            if (kind.OnWeapon) End(person, Effects.Kinds.Where(k => k.OnWeapon).ToArray());
             Effects.Set(person.Character, kind, seconds);
+            _keeper.Started(person, kind, keep, GameHost.Now + seconds);
+            if (keep != "") return kind.Title + (keep == KeptBy.Persistent ? " stays until you clear it" : " stays until you die");
             return kind.Title + (kind.Endless ? " is on" : " for " + (seconds == 1 ? "one second" : seconds + " seconds"));
         }
 
@@ -55,14 +68,19 @@ namespace Commander
             if (request.Has("effect"))
             {
                 var kind = Find(request);
-                Effects.Clear(person.Character, kind.Id);
+                End(person, kind);
                 return kind.Title + " is over";
             }
             bool onlyBad = request.Flag("bad");
             Effects.ClearBad(person.Character);
-            if (!onlyBad)
-                foreach (var kind in Effects.Kinds) Effects.Clear(person.Character, kind.Id);
+            End(person, Effects.Kinds.Where(k => k.Bad || !onlyBad).ToArray());
             return onlyBad ? "Cleared the bad effects" : "Cleared all effects";
+        }
+
+        private void End(Person person, params EffectKind[] kinds)
+        {
+            _keeper.Ended(person, kinds);
+            foreach (var kind in kinds) Effects.Clear(person.Character, kind.Id);
         }
 
         private static EffectKind Find(Request request)
