@@ -14,10 +14,12 @@ namespace Commander
 
         public EffectGiver(GameHost host) { _host = host; }
 
+        /// <summary>The app has nothing yet, so send the active effects again.</summary>
+        public void Forget() { _sent = null; }
+
         /// <summary>The effects that this game has. They never change.</summary>
         public void SendKinds()
         {
-            _sent = null;
             _host.Link.Send(JsonWriter.Obj("type", "effects", "effects", Effects.Kinds.Select(k => k.ToJson()).ToArray(), "most_seconds", MostSeconds));
         }
 
@@ -27,10 +29,10 @@ namespace Commander
             var active = new List<Dictionary<string, object>>();
             foreach (var kind in Effects.Kinds)
             {
-                float seconds = person == null ? 0f : Effects.SecondsLeft(person.Character, kind);
+                float seconds = Effects.SecondsLeft(person.Character, kind);
                 if (seconds > 0f) active.Add(JsonWriter.Obj("id", kind.Id, "seconds", Math.Ceiling(seconds)));
             }
-            var message = JsonWriter.Obj("type", "active", "effects", active);
+            var message = JsonWriter.Obj("type", "active", "player", person.Id, "effects", active);
             var text = JsonWriter.Write(message);
             if (text == _sent) return;
             _sent = text;

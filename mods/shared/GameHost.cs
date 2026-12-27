@@ -109,24 +109,39 @@ namespace Commander
             if (!_inWorld && inWorld) EnterWorld();
             _inWorld = inWorld;
             for (var message = Link.Receive(); message != null; message = Link.Receive()) OnMessage(message);
-            _kits.Update(Watched);
+            var person = Watched;
+            _kits.Update(person);
             if (Now < _nextReport) return;
             _nextReport = Now + ReportSeconds;
             SendState(false);
             if (!Api.Ready) return;
             if (_newApp) SendLists();
-            else if (Link.Connected) _bag.Send(Watched);
-            if (Link.Connected && Now >= _nextSlowReport)
-            {
-                _nextSlowReport = Now + SlowReportSeconds;
-                _effects.SendActive(Watched);
-                if (Api.NotReady() == null) _travel.Send();
-            }
+            else if (Link.Connected && person != null) SendPlayer(person);
             if (Now < _nextKeyCheck) return;
             _nextKeyCheck = Now + KeyCheckSeconds;
             _usedKeys.Send(false);
         }
 
+        /// <summary>What changes while someone plays. Most of it takes longer to look up than the bag, so it comes less often.</summary>
+        private void SendPlayer(Person person)
+        {
+            _bag.Send(person);
+            if (Now < _nextSlowReport) return;
+            _nextSlowReport = Now + SlowReportSeconds;
+            _effects.SendActive(person);
+            _travel.Send();
+        }
+
+        /// <summary>The app drops all of this when somebody else gets everything or nobody plays anymore, so send it again.</summary>
+        private void ForgetPlayer()
+        {
+            _bag.Forget();
+            _effects.Forget();
+            _travel.Forget();
+            _nextSlowReport = 0;
+        }
+
+        /// <summary>Null while nothing can be changed.</summary>
         private Person Watched
         {
             get
@@ -151,8 +166,7 @@ namespace Commander
             _monsters.Send(true);
             _effects.SendKinds();
             _usedKeys.Send(true);
-            _bag.Forget();
-            _travel.Forget();
+            ForgetPlayer();
         }
 
         private void LeaveWorld()
@@ -160,8 +174,6 @@ namespace Commander
             _copied.Clear();
             _messages.Clear();
             Online.SetUsed(false);
-            // The app forgets the places too.
-            _travel.Forget();
         }
 
         private void OnMessage(Dictionary<string, object> message)
@@ -175,7 +187,7 @@ namespace Commander
                     break;
                 case "watch":
                     _watched = request.Whole("player", 0, 3);
-                    _nextSlowReport = 0;
+                    ForgetPlayer();
                     break;
                 case "kits": _kits.Load(); break;
                 case "do":
@@ -238,6 +250,9 @@ namespace Commander
         {
             bool loaded = Api.SaveLoaded;
             var people = loaded ? Api.People() : new List<Person>();
+            // Someone else who joins later can have the same number.
+            if (people.All(p => p.Id != _watched)) _watched = -1;
+            if (people.Count == 0) ForgetPlayer();
             var reason = Api.NotReady();
             var state = JsonWriter.Obj("type", "state", "game", Api.Game, "version", PluginInfo.PluginVersion, "why_not", reason ?? "",
                 "why_no_monsters", reason ?? WhyNoMonsters() ?? "", "why_no_travel", reason ?? Traveler.WhyNot() ?? "", "area", loaded ? Travel.Area : "",

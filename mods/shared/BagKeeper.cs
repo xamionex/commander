@@ -21,14 +21,9 @@ namespace Commander
         /// <summary>The app has nothing yet, so send the bag again.</summary>
         public void Forget() { _sentPlayer = -1; }
 
-        /// <summary>Send the bag to the app when something in it changed. Null when no save is loaded.</summary>
+        /// <summary>Send the bag to the app when something in it changed.</summary>
         public void Send(Person person)
         {
-            if (person == null)
-            {
-                Forget();
-                return;
-            }
             int hash = Items.BagHash(person);
             if (person.Id == _sentPlayer && hash == _sentHash) return;
             _sentPlayer = person.Id;

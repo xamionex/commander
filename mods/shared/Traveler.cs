@@ -16,7 +16,7 @@ namespace Commander
         /// <summary>Send the places to the app when something about them changed. They are different in every area.</summary>
         public void Send()
         {
-            var message = JsonWriter.Obj("type", "places", "places", Travel.Places().Select(p => p.ToJson()).ToArray());
+            var message = JsonWriter.Obj("type", "places", "area", Travel.Area, "places", Travel.Places().Select(p => p.ToJson()).ToArray());
             var text = JsonWriter.Write(message);
             if (text == _sent) return;
             _sent = text;
