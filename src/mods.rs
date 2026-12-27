@@ -51,12 +51,13 @@ pub fn state(game_folder: &Path, game: Game) -> ModState {
     if !game_folder.join("BepInEx/core/BepInEx.Core.dll").is_file() {
         return ModState::NoBepInEx;
     }
-    let versions: Vec<_> = installed(game_folder, game).iter().map(|path| std::fs::read(path).map(|d| file_version(&d)).unwrap_or_default()).collect();
+    let files: Vec<_> = installed(game_folder, game).iter().map(|path| std::fs::read(path).unwrap_or_default()).collect();
     let app = numbers(VERSION);
-    match versions.iter().min() {
+    match files.iter().map(|file| file_version(file)).min() {
         None => ModState::Missing,
-        Some(oldest) if *oldest < app => ModState::Old,
-        Some(oldest) if *oldest > app => ModState::Newer,
+        Some(oldest) if oldest > app => ModState::Newer,
+        // A mod with the same version can still be from another build.
+        Some(oldest) if oldest < app || files.iter().any(|file| file_version(file) == app && file != dll(game)) => ModState::Old,
         Some(_) => ModState::Ready,
     }
 }
@@ -172,6 +173,9 @@ mod tests {
         install(&game, Game::Sas1).unwrap();
         assert_eq!(state(&game, Game::Sas1), ModState::Ready);
         assert!(!place.exists(), "a copy of a mod manager is replaced, not doubled");
+
+        std::fs::write(&manager, [dll(Game::Sas1), b"other build"].concat()).unwrap();
+        assert_eq!(state(&game, Game::Sas1), ModState::Old);
 
         let newer: Vec<u8> = "FileVersion\0\u{0}99.0.0.0\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
         std::fs::write(&manager, newer).unwrap();
