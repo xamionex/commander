@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using HarmonyLib;
@@ -13,6 +14,9 @@ namespace Commander
         private static readonly IDictionary Peers;
         private static readonly FieldInfo PeerInvades, WeInvade;
         private static readonly MethodInfo SetCheatState;
+        /// <summary>SaSTogether gives every new key to all friends, except for the ones in here.</summary>
+        private static readonly HashSet<string> KnownKeys;
+        private static readonly bool SharesKeys;
         /// <summary>SaSTogether is there, but it can't say whether somebody else is.</summary>
         private static readonly bool Unknown;
         private static bool _used;
@@ -34,11 +38,14 @@ namespace Commander
             PeerInvades = Get("Session.Peer")?.GetField("IsInvader", AccessTools.all);
             WeInvade = Get("World.Invasion")?.GetField("IsInvading", AccessTools.all);
             SetCheatState = Get("Api.MatchmakingGuard")?.GetMethod("SetCheatState", AccessTools.all);
+            var keys = Get("World.KeysAndDoors");
+            SharesKeys = keys != null;
+            KnownKeys = keys?.GetField("Known", AccessTools.all)?.GetValue(null) as HashSet<string>;
             Unknown = InSession == null;
             if (Unknown || !Works) GameHost.Instance.Log("Commander doesn't know this version of SaSTogether, so it does nothing " + (Unknown ? "at all" : "online"));
         }
 
-        private static bool Works { get { return Host != null && Peers != null && PeerInvades != null && WeInvade != null; } }
+        private static bool Works { get { return Host != null && Peers != null && PeerInvades != null && WeInvade != null && (KnownKeys != null || !SharesKeys); } }
 
         /// <summary>Somebody on another PC is in this world, or we are in theirs.</summary>
         public static bool Active { get { return InSession != null && InSession(); } }
@@ -55,6 +62,12 @@ namespace Commander
                 return invasion ? "Not during invasions" : null;
             }
         }
+
+        /// <summary>The main player has a key from Commander, which is not for the friends. SaSTogether only looks every half second, so this comes early enough.</summary>
+        public static void KeepKey(string name) { KnownKeys?.Add(name); }
+
+        /// <summary>The main player doesn't have this key anymore. When they find it later, it is a new one for the friends too.</summary>
+        public static void ForgetKey(string name) { KnownKeys?.Remove(name); }
 
         /// <summary>Nobody is matched with strangers after using Commander. Friends can still join.</summary>
         public static void SetUsed(bool used)

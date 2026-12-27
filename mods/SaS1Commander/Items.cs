@@ -95,6 +95,7 @@ namespace Commander
             {
                 Giving = false;
             }
+            if (given.Bag > 0 && kind.Type == Key && person.Id == Api.MainPlayer) Online.KeepKey(kind.Name);
             if (given.Bag < count && given.Why == null) given.Why = "your bag is full";
             if (given.Bag > 0 && show) ShowPickup(player, slot, loot, given.Bag);
             return given;
@@ -123,7 +124,6 @@ namespace Commander
             {
                 var item = inventory[slot];
                 if (item == null || item.catalogIdx < 0) continue;
-                bool stacks = item.category == Consumable || item.category == Material;
                 yield return new BagItem
                 {
                     Slot = slot,
@@ -165,6 +165,7 @@ namespace Commander
             }
             if (count == 0)
             {
+                if (loot.category == Key && person.Id == Api.MainPlayer) Online.ForgetKey(loot.name);
                 bag.inventory[item.Slot] = null;
                 bag.UpdateRunes(null);
                 return;
