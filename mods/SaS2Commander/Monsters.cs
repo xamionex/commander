@@ -16,18 +16,22 @@ namespace Commander
         /// <summary>Type of the game. Checkpoints, doors, traps and more are characters too.</summary>
         private const int Monster = 1;
         private const int BossFlag = 34;
+        /// <summary>Shirenna. Her pot joins the fight in every arena, which then only ends when the pot is broken too.</summary>
+        private static readonly HashSet<string> Healer = new HashSet<string> { "healer", "healempty", "healpot" };
+        /// <summary>The boss who waits in the tree. The game uses this as the name of the monster and as its flag.</summary>
+        private const string Messiah = "messiah";
 
         private static readonly Action<CharAnim, string, bool, bool> SetAnim = AccessTools.MethodDelegate<Action<CharAnim, string, bool, bool>>(
             AccessTools.Method(typeof(CharAnim), "SetAnim", new[] { typeof(string), typeof(bool), typeof(bool) }));
 
         public static IEnumerable<MonsterKind> Kinds()
         {
-            return MonsterCatalog.monsterDef.Where(m => m.type == Monster && !string.IsNullOrEmpty(m.name) && !m.gameMonster.dummy && !IsPart(m.gameMonster))
+            return MonsterCatalog.monsterDef.Where(m => m.type == Monster && !string.IsNullOrEmpty(m.name) && !m.gameMonster.dummy && !IsPart(m))
                 .Select(m => new MonsterKind { Name = m.name, Title = Title(m), Boss = m.gameMonster.mage || m.flags.Contains(BossFlag) });
         }
 
         /// <summary>The Four Divines and their masks only move in their own arena. The shades of the Sapblood Heart die without it.</summary>
-        private static bool IsPart(GameMonster monster) { return monster.maskArms || monster.maskIdx >= 0 || monster.treeGhost; }
+        private static bool IsPart(MonsterDef monster) { return monster.gameMonster.maskArms || monster.gameMonster.maskIdx >= 0 || monster.gameMonster.treeGhost || Healer.Contains(monster.name); }
 
         private static string Title(MonsterDef monster)
         {
@@ -43,6 +47,13 @@ namespace Commander
         {
             var monster = MonsterCatalog.monsterDef.First(m => m.name == name);
             return monster.gameMonster.giant ? monster.shadowWidth : 0f;
+        }
+
+        /// <summary>Why this monster can't be added here, or null.</summary>
+        public static string WhyNot(string name, Character player)
+        {
+            // The scene before the last fight takes the first one that it finds.
+            return name == Messiah && CharMgr.character.Any(c => c.exists && c.flag == Messiah) ? "Not while the real one is here, because they would get mixed up" : null;
         }
 
         /// <summary>Add a monster that looks at the player. False when there is no room for another character.</summary>

@@ -29,8 +29,10 @@ namespace Commander
         {
             var name = request.Text("name");
             var kind = Monsters.Kinds().FirstOrDefault(k => k.Name == name) ?? throw new Refusal("This game doesn't have this monster");
-            int count = request.Whole("count", 1, MostAtOnce);
             var player = person.Character;
+            var reason = Monsters.WhyNot(name, player);
+            if (reason != null) throw new Refusal(reason);
+            int count = request.Whole("count", 1, MostAtOnce);
             var spots = FreeGround.Find(player.loc.X, player.loc.Y, player.face == 1, count, Monsters.Reach(name),
                 (x, y) => CharCols.TestCol(new Vector2(x, y), false, 0f), (x, y) => CharCols.GetGround(new Vector2(x, y)), (x, y) => CharCols.GetLayer(new Vector2(x, y)));
             int added = spots.TakeWhile(s => Monsters.Spawn(name, new Vector2(s.X, s.Y), player)).Count();
