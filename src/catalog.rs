@@ -63,7 +63,7 @@ pub struct Catalog {
 impl Catalog {
     pub fn new(game: Game, items: Vec<Item>) -> Self {
         let mut order: Vec<usize> = (0..items.len()).collect();
-        order.sort_by_cached_key(|&i| (items[i].kind, items[i].subtype, items[i].title.to_lowercase()));
+        order.sort_by_key(|&i| (items[i].kind, items[i].subtype));
         let mut groups: Vec<Group> = Vec::new();
         for index in order {
             let item = &items[index];
@@ -72,6 +72,10 @@ impl Catalog {
                 Some(group) => group.items.push(index),
                 None => groups.push(Group { kind: item.kind, title, items: vec![index] }),
             }
+        }
+        // Several subtypes can share a group.
+        for group in &mut groups {
+            group.items.sort_by_cached_key(|&i| items[i].title.to_lowercase());
         }
         let by_name = items.iter().enumerate().map(|(i, item)| (item.name.clone(), i)).collect();
         Self { items, groups, by_name }
@@ -180,7 +184,7 @@ mod tests {
     }
 
     fn catalog() -> Catalog {
-        Catalog::new(Game::Sas1, vec![item("sword", "Varangian Spatha", 0, 1), item("dirk", "Dirk", 0, 0), item("cutlass", "Cutlass", 0, 1), item("fire", "Flashfire", 5, 0), item("storm", "Wildfire", 5, 1)])
+        Catalog::new(Game::Sas1, vec![item("sword", "Varangian Spatha", 0, 1), item("dirk", "Dirk", 0, 0), item("cutlass", "Cutlass", 0, 1), item("storm", "Wildfire", 5, 0), item("fire", "Flashfire", 5, 1)])
     }
 
     #[test]

@@ -84,7 +84,11 @@ fn header(ui: &mut Ui, icons: &Icons, catalog: &Catalog, items: &[&Item]) {
 fn details(ui: &mut Ui, items: &[&Item]) {
     let text = match items {
         [item] => item.about.trim().to_string(),
-        _ => items.iter().map(|item| item.title.as_str()).collect::<Vec<_>>().join(", "),
+        _ => {
+            let mut titles: Vec<_> = items.iter().map(|item| item.title.as_str()).collect();
+            titles.sort_by_cached_key(|title| title.to_lowercase());
+            titles.join(", ")
+        }
     };
     if !text.is_empty() {
         ui.separator();
