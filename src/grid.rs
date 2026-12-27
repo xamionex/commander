@@ -54,7 +54,7 @@ pub struct Tile<'a> {
     pub count: u32,
     /// Shown in the lower right corner of the picture.
     pub badge: Option<String>,
-    /// A line on the tile, like "worn".
+    /// A line on the tile, like "equipped".
     pub note: Option<&'a str>,
 }
 
@@ -72,7 +72,7 @@ pub fn show(ui: &mut Ui, sections: &[Section], icons: &Icons, selection: &mut Se
         let height: f32 = sections.iter().map(|section| section_height(section.tiles.len(), columns)).sum();
         let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
         let mut top = area.top();
-        // Only what can be seen is drawn, there are more than a thousand items.
+        // Only what can be seen is drawn, because there are hundreds of items.
         let seen = (area.top() + view.top())..=(area.top() + view.bottom());
         for section in sections {
             let bottom = top + section_height(section.tiles.len(), columns);
@@ -107,7 +107,8 @@ fn draw_section(ui: &Ui, section: &Section, icons: &Icons, selection: &mut Selec
         }
         let chosen = selection.chosen.contains(key) || selection.gesture.is_box_hit(key);
         draw_tile(ui, rect, *key, tile, icons, chosen);
-        selection.gesture.cell(rect, *key);
+        // The hidden part of a tile must not take clicks on what is above or below the grid.
+        selection.gesture.cell(rect.intersect(ui.clip_rect()), *key);
     }
 }
 

@@ -1,7 +1,7 @@
 //! Lists of items that are given together, with one click or with a key in the game.
 
-use super::{SIDE, amount_field, amount_is_for, button_row, center_text, details, header, is_artifact, level_field, most_of, nothing_chosen, row_button};
-use crate::catalog::Item;
+use super::{SIDE, amount_field, amount_is_for, button_row, center_text, details, header, level_badge, level_field, most_of, nothing_chosen, row_button};
+use crate::catalog::{Catalog, Item};
 use crate::grid::{self, Section, Selection, Tile};
 use crate::icons::Icons;
 use crate::kits::{KitItem, NO_KEY, key_label, keys};
@@ -127,12 +127,7 @@ impl KitsTab {
             center_text(ui, "This kit is empty. Choose items in the Items or Bag tab and press \"Add to kit\".");
             return;
         }
-        let tile = |item: &KitItem| {
-            let known = catalog.find(&item.name);
-            let level = |known: &Item| (item.level > 0).then(|| if is_artifact(known) { format!("T{}", item.level) } else { format!("+{}", item.level) });
-            Tile { title: known.map_or("", |known| &known.title), image: known.map_or(-1, |known| known.image), count: item.count, badge: known.and_then(level), note: if known.is_none() { Some("missing") } else { None } }
-        };
-        let sections = [Section { title: "Items".to_string(), tiles: kit.items.iter().map(tile).enumerate().collect() }];
+        let sections = [Section { title: "Items".to_string(), tiles: kit.items.iter().map(|item| tile(catalog, item)).enumerate().collect() }];
         grid::show(ui, &sections, icons, &mut self.selection);
     }
 
@@ -181,5 +176,12 @@ impl KitsTab {
             });
             self.selection.clear();
         }
+    }
+}
+
+fn tile<'a>(catalog: &'a Catalog, item: &'a KitItem) -> Tile<'a> {
+    match catalog.find(&item.name) {
+        Some(known) => Tile { title: &known.title, image: known.image, count: item.count, badge: level_badge(known, item.level), note: None },
+        None => Tile { title: &item.name, image: -1, count: item.count, badge: None, note: Some("missing") },
     }
 }

@@ -59,6 +59,11 @@ fn is_artifact(item: &Item) -> bool {
     item.last_level > 10
 }
 
+/// Short text for a level on a tile. Nothing for level 0.
+fn level_badge(item: &Item, level: u32) -> Option<String> {
+    (level > 0).then(|| if is_artifact(item) { format!("T{level}") } else { format!("+{level}") })
+}
+
 fn nothing_chosen(ui: &mut Ui) {
     ui.label("Choose one or more items.");
     ui.label(RichText::new(grid::HELP).weak());
@@ -107,8 +112,9 @@ fn most_of(items: &[&Item]) -> u32 {
     items.iter().filter(|item| amount_is_for(items, item)).map(|item| item.most).max().unwrap_or(1).max(1)
 }
 
-/// Returns whether the user changed the amount.
+/// Returns whether the user changed the amount. An amount outside of the limits, like a big stack in storage, only looks different here.
 fn amount_field(ui: &mut Ui, amount: &mut u32, most: u32, why_off: &str) -> bool {
+    *amount = (*amount).clamp(1, most.max(1));
     let before = *amount;
     row(ui, "Amount", |ui| {
         ui.add_enabled_ui(most > 1, |ui| {
@@ -130,16 +136,17 @@ fn level_field(ui: &mut Ui, level: &mut u32, items: &[&Item]) -> bool {
     let last = items.iter().map(|item| item.last_level).max().unwrap_or(0);
     let first = if let [item] = items { item.first_level } else { 0 };
     let word = if items.iter().all(|item| is_artifact(item)) { "Tier" } else { "Level" };
-    let mut changed = false;
+    // A slider without any room would have its knob in the middle.
+    let range = first..=last.max(first + 1);
+    *level = (*level).clamp(*range.start(), *range.end());
+    let before = *level;
     row(ui, word, |ui| {
-        // A slider without any room would have its knob in the middle.
-        let slider = ui.add_enabled(last > 0, egui::Slider::new(level, first..=last.max(1))).on_disabled_hover_text("This has no levels");
-        changed = slider.changed();
+        let slider = ui.add_enabled(last > 0, egui::Slider::new(level, range)).on_disabled_hover_text("This has no levels");
         if items.len() > 1 {
             slider.on_hover_text("Each item stops at its own lowest and highest level");
         }
     });
-    changed
+    *level != before
 }
 
 fn row(ui: &mut Ui, word: &str, fields: impl FnOnce(&mut Ui)) {

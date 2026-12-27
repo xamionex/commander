@@ -52,6 +52,13 @@ pub struct BagItem {
     pub stored: bool,
 }
 
+impl BagItem {
+    /// The amount as the field for it can show it. A flask can be empty, and a stack in storage can be bigger than any that can be chosen.
+    pub fn shown_count(&self) -> u32 {
+        self.count.clamp(1, self.most.max(1))
+    }
+}
+
 pub enum Event {
     /// How a wish went, in words for the user.
     Answer { ok: bool, text: String },

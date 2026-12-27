@@ -1,6 +1,6 @@
 //! What the player carries and has in storage, to change or remove it.
 
-use super::{Filter, SIDE, add_to_kit, amount_field, button_row, center_text, details, header, is_artifact, level_field, nothing_chosen, why_off, wish_button};
+use super::{Filter, SIDE, add_to_kit, amount_field, button_row, center_text, details, header, is_artifact, level_badge, level_field, nothing_chosen, why_off, wish_button};
 use crate::catalog::{Item, kind_title};
 use crate::grid::{self, Section, Selection, Tile};
 use crate::icons::Icons;
@@ -29,6 +29,7 @@ impl BagTab {
     pub fn forget(&mut self) {
         self.selection.clear();
         self.edited.clear();
+        self.asking = false;
     }
 
     pub fn ui(&mut self, ui: &mut Ui, session: &mut Session, icons: &Icons) {
@@ -69,9 +70,9 @@ impl BagTab {
             title: &item.title,
             image: item.image,
             count: place.count,
-            badge: (place.level > 0).then(|| if is_artifact(item) { format!("T{}", place.level) } else { format!("+{}", place.level) }),
+            badge: level_badge(item, place.level),
             note: match place {
-                BagItem { worn: true, .. } => Some("worn"),
+                BagItem { worn: true, .. } => Some("equipped"),
                 BagItem { count: 0, .. } => Some("empty"),
                 _ => None,
             },
@@ -99,8 +100,9 @@ impl BagTab {
         }
         // The game can change them too, for example when a flask is drunk.
         if places != self.edited {
-            self.asking &= places.iter().map(|p| p.slot).eq(self.edited.iter().map(|p| p.slot));
-            self.count = places[0].count;
+            let what = |place: &BagItem| (place.slot, place.name.clone());
+            self.asking &= places.iter().map(what).eq(self.edited.iter().map(what));
+            self.count = places[0].shown_count();
             self.level = places.iter().map(|place| place.level).max().unwrap_or(0);
             self.edited = places.clone();
         }
@@ -111,6 +113,7 @@ impl BagTab {
         let why_no_amount = if single.is_some() { "Every copy has its own place in the bag" } else { "Choose a single item to change its amount" };
         amount_field(ui, &mut self.count, single.map_or(1, |place| place.most), why_no_amount);
         level_field(ui, &mut self.level, &items);
+        let changes = self.changes(&places, &items);
 
         let removable = places.iter().filter(|place| !place.worn).count();
         let mut wish = None;
@@ -124,7 +127,7 @@ impl BagTab {
         } else {
             let mut remove = false;
             button_row::<2>(ui, |ui, index| match index {
-                0 if wish_button(ui, session.why_not(), !self.changes(&places).is_empty(), "Change") => wish = Some("change"),
+                0 if wish_button(ui, session.why_not(), !changes.is_empty(), "Change") => wish = Some("change"),
                 1 => remove = wish_button(ui, session.why_not(), removable > 0, "Remove"),
                 _ => {}
             });
@@ -136,9 +139,9 @@ impl BagTab {
             }
         }
         why_off(ui, session.why_not());
-        let kit = add_to_kit(ui, &session.kits, || places.iter().map(|place| KitItem { name: place.name.clone(), count: place.count.max(1), level: place.level }).collect());
+        let kit = add_to_kit(ui, &session.kits, || places.iter().zip(&items).map(|(place, item)| KitItem { name: place.name.clone(), count: item.limit_count(place.count), level: place.level }).collect());
         if removable < places.len() {
-            ui.label(if places.len() == 1 { "You are wearing this, so it can't be removed." } else { "What you are wearing can't be removed." });
+            ui.label(if places.len() == 1 { "You have this equipped, so it can't be removed." } else { "What you have equipped can't be removed." });
         }
         if items.iter().any(|item| is_artifact(item)) {
             ui.label("Another tier also rolls new values for an artifact.");
@@ -148,7 +151,7 @@ impl BagTab {
             session.add_to_kit(kit, items);
         }
         match wish {
-            Some("change") => session.ask("change", json!({ "items": self.changes(&places) })),
+            Some("change") => session.ask("change", json!({ "items": changes })),
             Some(what) => {
                 self.asking = false;
                 let places: Vec<_> = places.iter().map(|place| json!({ "slot": place.slot, "name": place.name })).collect();
@@ -158,20 +161,21 @@ impl BagTab {
         }
     }
 
-    /// What the user changed in the fields, for every chosen place.
-    fn changes(&self, places: &[BagItem]) -> Vec<Value> {
+    /// What the user changed in the fields, for every chosen place and the item in it.
+    fn changes(&self, places: &[BagItem], items: &[&Item]) -> Vec<Value> {
         let single = places.len() == 1;
         let highest = places.iter().map(|place| place.level).max().unwrap_or(0);
         // With several items the same level can still be a change for some of them.
         let same_level = self.level == highest && places.iter().all(|place| place.level == highest);
         let mut wishes = Vec::new();
-        for place in places {
+        for (place, item) in places.iter().zip(items) {
             let mut wish = json!({ "slot": place.slot, "name": place.name });
-            if single && self.count != place.count {
+            if single && self.count != place.shown_count() {
                 wish["count"] = json!(self.count);
             }
-            if !same_level {
-                wish["level"] = json!(self.level);
+            let level = item.limit_level(self.level);
+            if !same_level && level != place.level {
+                wish["level"] = json!(level);
             }
             if wish.as_object().is_some_and(|wish| wish.len() > 2) {
                 wishes.push(wish);
@@ -193,17 +197,32 @@ mod tests {
         BagItem { slot, name: "axe".into(), count, level, most: 99, ..Default::default() }
     }
 
+    fn axe() -> Item {
+        Item { name: "axe".into(), most: 99, last_level: 7, ..Default::default() }
+    }
+
     #[test]
     fn only_what_changed_is_sent() {
-        assert!(tab(5, 2).changes(&[place(0, 5, 2)]).is_empty());
-        assert_eq!(tab(6, 2).changes(&[place(0, 5, 2)]), [json!({ "slot": 0, "name": "axe", "count": 6 })]);
-        assert_eq!(tab(5, 3).changes(&[place(0, 5, 2)]), [json!({ "slot": 0, "name": "axe", "level": 3 })]);
+        let changes = |tab: BagTab, place| tab.changes(&[place], &[&axe()]);
+        assert!(changes(tab(5, 2), place(0, 5, 2)).is_empty());
+        assert_eq!(changes(tab(6, 2), place(0, 5, 2)), [json!({ "slot": 0, "name": "axe", "count": 6 })]);
+        assert_eq!(changes(tab(5, 3), place(0, 5, 2)), [json!({ "slot": 0, "name": "axe", "level": 3 })]);
+    }
+
+    #[test]
+    fn amounts_outside_of_the_field_are_no_change() {
+        for count in [0, 150] {
+            let place = place(0, count, 0);
+            assert!(tab(place.shown_count(), 0).changes(&[place], &[&axe()]).is_empty());
+        }
     }
 
     #[test]
     fn several_items_only_change_their_level() {
+        let (axe, key) = (axe(), Item { name: "key".into(), most: 1, ..Default::default() });
         let places = [place(0, 5, 2), place(1, 1, 0)];
-        assert_eq!(tab(7, 2).changes(&places), [json!({ "slot": 0, "name": "axe", "level": 2 }), json!({ "slot": 1, "name": "axe", "level": 2 })]);
-        assert!(tab(7, 2).changes(&[place(0, 5, 2), place(1, 1, 2)]).is_empty());
+        assert_eq!(tab(7, 2).changes(&places, &[&axe, &axe]), [json!({ "slot": 1, "name": "axe", "level": 2 })], "the first one has this level already");
+        assert!(tab(7, 2).changes(&places, &[&axe, &key]).is_empty(), "a key has no levels");
+        assert!(tab(7, 2).changes(&[place(0, 5, 2), place(1, 1, 2)], &[&axe, &axe]).is_empty());
     }
 }
