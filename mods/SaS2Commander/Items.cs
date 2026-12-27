@@ -1,6 +1,8 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Text.RegularExpressions;
 using HarmonyLib;
 using LootHero.loot;
@@ -30,6 +32,8 @@ namespace Commander
         private static readonly AddCall Add = AccessTools.MethodDelegate<AddCall>(AccessTools.Method(typeof(Player), "AddItem", new[] { typeof(int), typeof(int), typeof(int), typeof(bool) }));
         private static readonly MostCall MostCarried = AccessTools.MethodDelegate<MostCall>(AccessTools.Method(typeof(PlayerEquipment), "GetConsumableMax"));
         private static readonly ShowCall ShowPickup = AccessTools.MethodDelegate<ShowCall>(AccessTools.Method(typeof(Player), "VisualAddItem"));
+        /// <summary>The lines about new items that the game shows on the screen.</summary>
+        private static readonly FieldInfo PickupLines = AccessTools.Field(typeof(PlayerPickups), "pickupLootIdx");
         private static readonly Func<int, int> BaseLevel = AccessTools.MethodDelegate<Func<int, int>>(AccessTools.Method(typeof(LootCatalog), "GetBaseUpgrade"));
         private static readonly Random Random = new Random();
 
@@ -46,7 +50,7 @@ namespace Commander
                 if (string.IsNullOrEmpty(loot.name) || loot.type == Magic || loot.type == Weapon && loot.subType == BoundWeapon) continue;
                 if (NotRealItems.Contains(loot.name) || LootCatalog.IsSilver(i) || loot.name.StartsWith("gear_up")) continue;
                 bool refills = Refills(loot);
-                bool tool = loot.type == Consumable && loot.HasFlag(Tool);
+                bool tool = IsTool(loot);
                 bool once = loot.type == Key || loot.type == Gesture || tool;
                 bool stacks = loot.type == Consumable || loot.type == Material;
                 yield return new ItemKind
@@ -79,6 +83,8 @@ namespace Commander
 
         /// <summary>Flasks and other things that fill up again when resting. Their level says how many fit.</summary>
         private static bool Refills(LootDef loot) { return loot.type == Consumable && loot.lootField[0].bData; }
+
+        private static bool IsTool(LootDef loot) { return loot.type == Consumable && loot.HasFlag(Tool); }
 
         private static bool IsArtifact(LootDef loot) { return loot.type == Charm && loot.subType >= FirstArtifact && loot.subType <= LastArtifact; }
 
@@ -114,7 +120,14 @@ namespace Commander
             try
             {
                 if (store && kind.Storable) Store(equipment, loot, index, count, level);
-                else if (kind.Stacks && count > 0) Add(person.Player, index, count, level, !show);
+                else if (kind.Stacks && count > 0)
+                {
+                    // The game marks the newest line when something goes into storage, so there has to be one for it, even when nobody should see it.
+                    var lines = (IList)PickupLines.GetValue(person.Player.pickups);
+                    int old = lines.Count;
+                    Add(person.Player, index, count, level, false);
+                    while (!show && lines.Count > old) lines.RemoveAt(old);
+                }
                 else
                 {
                     // One line for all copies instead of one line for each.
@@ -182,7 +195,7 @@ namespace Commander
 
         private static int MostInPlace(PlayerEquipment equipment, PlayerItem item, LootDef loot)
         {
-            if (loot.type != Consumable && loot.type != Material) return 1;
+            if (loot.type != Consumable && loot.type != Material || IsTool(loot)) return 1;
             int most = item.stockPiled ? MostStored : loot.type == Consumable ? MostCarried(equipment, item) : loot.lootField[2].iData;
             // Some items have no limit in the bag, which the game writes as 0.
             return Math.Max(item.count, most > 0 ? most : MostOfStack);
