@@ -129,29 +129,30 @@ namespace Commander
                 var saves = Path.Combine(home, "savedata");
                 Directory.CreateDirectory(saves);
                 var save = Path.Combine(saves, "dat3.slv");
-                Check("a save that is not there yet is no problem", SaveBackup.Make(save) == null);
-                File.WriteAllText(save, "first");
-                var copy = SaveBackup.Make(save);
+                var first = Encoding.UTF8.GetBytes("first");
+                var copy = SaveBackup.Make(save, first);
                 Check("the copy is next to savedata, not inside", copy != null && Path.GetDirectoryName(copy) == Path.Combine(home, "Commander backups"));
                 Check("the copy is the same", copy != null && File.ReadAllText(copy) == "first");
-                Check("the same save is not copied twice", SaveBackup.Make(save) == null);
+                Check("the same save is not copied twice", SaveBackup.Make(save, first) == null);
+                Check("nothing else is left behind", Directory.GetFiles(Path.GetDirectoryName(copy)).Length == 1);
                 Check("without savedata the copies go beside the save", SaveBackup.FolderFor(Path.Combine(home, "SaltAndSanctuary", "dat0.slv")) == Path.Combine(home, "SaltAndSanctuary", "Commander backups"));
 
                 var folder = SaveBackup.FolderFor(save);
                 File.Delete(copy);
                 for (int i = 0; i < 14; i++) File.WriteAllText(Path.Combine(folder, "dat3 2020-01-01 00-00-" + i.ToString("00") + ".slv"), i.ToString());
                 File.WriteAllText(Path.Combine(folder, "dat30 2019-01-01 00-00-00.slv"), "other slot");
-                SaveBackup.Make(save);
+                // Thailand counts the years from another one, and the names have to stay in order.
+                CultureInfo.CurrentCulture = new CultureInfo("th-TH");
+                copy = SaveBackup.Make(save, first);
+                CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+                Check("the date is the same in every country", Path.GetFileName(copy).StartsWith("dat3 " + DateTime.Now.Year + "-"));
                 var left = Directory.GetFiles(folder, "dat3 *.slv").Select(Path.GetFileName).OrderBy(f => f, StringComparer.Ordinal).ToArray();
                 Check("the newest 10 copies stay", left.Length == 10 && left[0] == "dat3 2020-01-01 00-00-05.slv");
                 Check("copies of other slots stay", File.Exists(Path.Combine(folder, "dat30 2019-01-01 00-00-00.slv")));
 
                 Directory.Delete(folder, true);
                 File.WriteAllText(folder, "a file where the folder should be");
-                bool refused = false;
-                try { SaveBackup.Make(save); }
-                catch (IOException) { refused = true; }
-                Check("a copy that fails is reported", refused);
+                Check("a copy that fails is reported", Throws<IOException>(() => SaveBackup.Make(save, first)));
             }
             finally
             {

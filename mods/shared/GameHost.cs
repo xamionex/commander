@@ -243,7 +243,8 @@ namespace Commander
             if (_copied.Contains(save)) return;
             try
             {
-                var copy = SaveBackup.Make(save);
+                var data = ReadSave(save);
+                var copy = data == null ? null : SaveBackup.Make(save, data);
                 if (copy != null) Log("Copied the save of " + person.Name + " to " + copy);
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
@@ -251,6 +252,17 @@ namespace Commander
                 throw new Refusal("Your save could not be copied, so nothing was changed: " + e.Message);
             }
             _copied.Add(save);
+        }
+
+        /// <summary>
+        /// Null when there is no save yet. The games write their saves on another thread, and they can't handle that a file is in use.
+        /// Sanctuary drops a save that has to wait for more than a second, so everything else happens later.
+        /// </summary>
+        private static byte[] ReadSave(string save)
+        {
+            if (!Api.HoldSaving()) throw new Refusal("The game is still saving. Try again in a moment");
+            try { return File.Exists(save) ? File.ReadAllBytes(save) : null; }
+            finally { Api.AllowSaving(); }
         }
 
         private void SendState(bool always)

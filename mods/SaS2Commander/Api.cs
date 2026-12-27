@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using System.Threading;
 using HarmonyLib;
 using Menumancer.hud;
 using ProjectMage;
@@ -76,6 +77,10 @@ namespace Commander
             int slot = player.playerSaveList.activeDataIdx;
             return slot < 0 ? null : Path.Combine(StorageJob.GetSaveDir(), "dat" + slot + ".slv");
         }
+
+        /// <summary>Wait until the game has written its save. False when it takes too long. It only starts the next one in its own update, so nothing has to stop it.</summary>
+        public static bool HoldSaving() { return SpinWait.SpinUntil(() => !StorageJobMgr.busy, 1000); }
+        public static void AllowSaving() { }
 
         public static bool IsKey(string name) { return Enum.IsDefined(typeof(Keys), name); }
         public static bool KeyDown(string name) { return Game1.Instance.IsActive && Keyboard.GetState().IsKeyDown((Keys)Enum.Parse(typeof(Keys), name)); }

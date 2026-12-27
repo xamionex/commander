@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using System.Threading;
 using HarmonyLib;
 using MapEdit;
 using ProjectTower;
@@ -76,6 +77,10 @@ namespace Commander
         }
 
         public static string SaveFile(Player player) { return player.dataIdx < 0 ? null : Path.Combine(SaveFolder(), "dat" + player.dataIdx + ".slv"); }
+
+        /// <summary>Keep the game from writing a save for a moment, with its own lock. False when it takes too long.</summary>
+        public static bool HoldSaving() { return Monitor.TryEnter(StorageJobMgr.jobSemaphore, 1000); }
+        public static void AllowSaving() { Monitor.Exit(StorageJobMgr.jobSemaphore); }
 
         public static bool IsKey(string name) { return Enum.IsDefined(typeof(Keys), name); }
         public static bool KeyDown(string name) { return GameStateManager.activeFocus && Keyboard.GetState().IsKeyDown((Keys)Enum.Parse(typeof(Keys), name)); }
