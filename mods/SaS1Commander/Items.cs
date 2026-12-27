@@ -110,7 +110,7 @@ namespace Commander
                 for (int slot = 0; slot < inventory.Length; slot++)
                 {
                     var item = inventory[slot];
-                    if (item != null) hash = ((((hash * 31 + slot) * 31 + item.category) * 31 + item.catalogIdx) * 31 + item.count) * 31 + item.upgrade * 2 + (IsWorn(person.Character.equipment, slot) ? 1 : 0);
+                    if (item != null) hash = ((((hash * 31 + slot) * 31 + item.category) * 31 + item.catalogIdx) * 31 + item.count) * 31 + item.upgrade * 2 + (InUse(person.Character, slot, item) ? 1 : 0);
                 }
             }
             return hash;
@@ -130,11 +130,25 @@ namespace Commander
                     Name = item.name,
                     Count = item.count,
                     Level = item.upgrade,
-                    Most = stacks ? MostInBag(LootCatalog.category[item.category].loot[item.catalogIdx]) : 1,
-                    // Things in the quick slots can be used up, so they can also be removed.
-                    Worn = !stacks && IsWorn(person.Character.equipment, slot)
+                    Most = Stacks(item) ? MostInBag(LootCatalog.category[item.category].loot[item.catalogIdx]) : 1,
+                    Worn = InUse(person.Character, slot, item)
                 };
             }
+        }
+
+        private static bool Stacks(InvLoot item) { return item.category == Consumable || item.category == Material; }
+
+        /// <summary>
+        /// True for everything that the character wears, has loaded or needs in a moment. The game remembers its place in the bag, and an empty one crashes it.
+        /// Things in the quick slots can be used up, so the game can handle it when they are gone.
+        /// </summary>
+        private static bool InUse(Character c, int slot, InvLoot item)
+        {
+            // The shield or the ammo that was put away for the torch comes back later.
+            if (c.update.offhandTorchCatalogIdx == slot) return true;
+            var equipment = c.equipment;
+            if (!Stacks(item)) return IsWorn(equipment, slot);
+            return equipment.usePickerConsumableInvIdx == slot || equipment.loadout.Cast<CharEquipment.EquippedLoot>().Any(held => held.catalogIdx > -1 && held.invIdx == slot);
         }
 
         /// <summary>An amount of 0 removes the item.</summary>
@@ -142,7 +156,7 @@ namespace Commander
         {
             var bag = person.Player.playerInv;
             var loot = bag.inventory[item.Slot];
-            if (count == 0 && loot.category == Consumable)
+            if (count == 0 && Stacks(loot))
             {
                 // This also clears the quick slot. Flasks of a creed stay with 0, like after drinking the last one.
                 loot.count = 1;

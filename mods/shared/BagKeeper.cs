@@ -52,10 +52,11 @@ namespace Commander
             return "Changed " + (changed.Count == 1 ? changed[0] : changed.Count + " items");
         }
 
-        /// <summary>Remove items. Things that the player wears stay.</summary>
+        /// <summary>Remove items. Things that the player wears stay, and so do flasks, which only get empty.</summary>
         public string Take(Person person, Request request)
         {
             var taken = new List<string>();
+            var emptied = new List<string>();
             var worn = new List<string>();
             foreach (var wish in request.List("items"))
             {
@@ -68,12 +69,17 @@ namespace Commander
                     continue;
                 }
                 Items.Change(person, item, 0, item.Level);
-                taken.Add(item.Count > 1 ? item.Count + "x " + title : title);
+                if (Find(person, wish) != null) emptied.Add(title);
+                else taken.Add(item.Count > 1 ? item.Count + "x " + title : title);
             }
             Items.Refresh(person);
-            var kept = worn.Count == 0 ? "" : "Can't be removed while worn: " + Names(worn);
-            if (taken.Count == 0) throw new Refusal(kept == "" ? "These items are not there anymore" : kept);
-            return "Removed " + (taken.Count == 1 ? taken[0] : taken.Count + " items") + (kept == "" ? "" : ". " + kept);
+            var kept = worn.Count == 0 ? "" : "Can't be removed while equipped: " + Names(worn);
+            var parts = new List<string>();
+            if (taken.Count > 0) parts.Add("Removed " + (taken.Count == 1 ? taken[0] : taken.Count + " items"));
+            if (emptied.Count > 0) parts.Add("Empty until you rest: " + Names(emptied));
+            if (parts.Count == 0) throw new Refusal(kept == "" ? "These items are not there anymore" : kept);
+            if (kept != "") parts.Add(kept);
+            return string.Join(". ", parts);
         }
 
         private static string Names(List<string> names)
