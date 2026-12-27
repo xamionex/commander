@@ -39,7 +39,6 @@ namespace Commander
 
         public string Give(Person person, Request request)
         {
-            person.MustBeAlive();
             var kind = Find(request);
             int seconds = request.Whole("seconds", 1, MostSeconds);
             if (kind.OnWeapon)

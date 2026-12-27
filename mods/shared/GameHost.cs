@@ -21,10 +21,8 @@ namespace Commander
             Character = character;
         }
 
-        public void MustBeAlive()
-        {
-            if (Character.hp <= 0f || Character.dyingFrame > 0f) throw new Refusal("Not while " + (Id == Api.MainPlayer ? "you are" : Name + " is") + " dead");
-        }
+        /// <summary>Why nothing can be done with a dead character, or null.</summary>
+        public string WhyDead { get { return Character.hp <= 0f || Character.dyingFrame > 0f ? "Not while " + (Id == Api.MainPlayer ? "you are" : Name + " is") + " dead" : null; } }
     }
 
     /// <summary>Something that the app can ask for.</summary>
@@ -93,8 +91,8 @@ namespace Commander
                 ["kill"] = new Wish(_monsters.Kill) { WhyNot = WhyNoMonsters },
                 ["effect"] = new Wish(_effects.Give),
                 ["clear"] = new Wish(_effects.Clear),
-                ["travel"] = new Wish(_travel.Go) { WhyNot = WhyNoTravel },
-                ["jump"] = new Wish(_travel.Jump) { WhyNot = WhyNoTravel },
+                ["travel"] = new Wish(_travel.Go) { WhyNot = Traveler.WhyNot },
+                ["jump"] = new Wish(_travel.Jump) { WhyNot = Traveler.WhyNot },
                 ["where"] = new Wish(_travel.Where) { OnlyLooks = true }
             };
             Directory.CreateDirectory(folder);
@@ -196,6 +194,7 @@ namespace Commander
                 var reason = Api.NotReady() ?? wish.WhyNot();
                 if (reason != null) throw new Refusal(reason);
                 var person = Api.People().FirstOrDefault(p => p.Id == player) ?? throw new Refusal("This player is not in the game");
+                if (person.WhyDead != null) throw new Refusal(person.WhyDead);
                 // Some wishes, like traveling, change everyone on this PC.
                 if (!wish.OnlyLooks) foreach (var anyone in Api.People()) CopySave(anyone);
                 answer = wish.Run(person, request);
@@ -218,7 +217,6 @@ namespace Commander
         }
 
         private static string WhyNoMonsters() { return Online.Active && !Online.IsHost ? "Only the host can add and kill monsters" : null; }
-        private static string WhyNoTravel() { return Online.Active ? "You can't travel while you play online" : null; }
 
         private void CopySave(Person person)
         {
@@ -240,8 +238,9 @@ namespace Commander
         {
             bool loaded = Api.SaveLoaded;
             var people = loaded ? Api.People() : new List<Person>();
-            var state = JsonWriter.Obj("type", "state", "game", Api.Game, "version", PluginInfo.PluginVersion, "why_not", Api.NotReady() ?? "",
-                "why_no_monsters", loaded ? WhyNoMonsters() ?? "" : "", "why_no_travel", loaded ? WhyNoTravel() ?? "" : "", "area", loaded ? Travel.Area : "",
+            var reason = Api.NotReady();
+            var state = JsonWriter.Obj("type", "state", "game", Api.Game, "version", PluginInfo.PluginVersion, "why_not", reason ?? "",
+                "why_no_monsters", reason ?? WhyNoMonsters() ?? "", "why_no_travel", reason ?? Traveler.WhyNot() ?? "", "area", loaded ? Travel.Area : "",
                 "players", people.Select(p => JsonWriter.Obj("id", p.Id, "name", p.Name)).ToArray());
             var text = JsonWriter.Write(state);
             if (!always && text == _sentState) return;

@@ -27,7 +27,6 @@ namespace Commander
 
         public string Spawn(Person person, Request request)
         {
-            person.MustBeAlive();
             var name = request.Text("name");
             var kind = Monsters.Kinds().FirstOrDefault(k => k.Name == name) ?? throw new Refusal("This game doesn't have this monster");
             int count = request.Whole("count", 1, MostAtOnce);
@@ -42,7 +41,6 @@ namespace Commander
         /// <summary>The kills count for the player, with everything that enemies leave behind.</summary>
         public string Kill(Person person, Request request)
         {
-            person.MustBeAlive();
             var player = person.Character;
             var near = CharMgr.character.Where(c => c.exists && c.hp > 0f && Monsters.IsEnemy(c) && (c.loc - player.loc).Length() < Near).ToList();
             // The death of these is a part of the story, and it can unlock achievements.

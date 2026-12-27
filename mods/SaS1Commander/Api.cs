@@ -44,6 +44,8 @@ namespace Commander
             if (!Loader.loaded || GameStateManager.gameState == GameStateManager.GAME_STATE_LOADING) return "The game is still loading";
             if (GameStateManager.gameState == GameStateManager.GAME_STATE_CREDITS) return "Not during the credits";
             if (!SaveLoaded) return "Load a save first";
+            // It counts from the last fall until the credits, and the player is still in the world.
+            if (GameStateManager.endGameMusicFrame > 0f) return "Not during the ending";
             if (GameStateManager.wordsFrame > 0f) return "Wait until the story text is over";
             return PlayerMgr.player[MainPlayer].fastTravelFrame > 0f ? "Wait until you have arrived" : Online.Blocked;
         }

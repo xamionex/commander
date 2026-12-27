@@ -22,8 +22,6 @@ namespace Commander
     {
         public const string Game = "sas2";
 
-        private static readonly Func<GameSession, bool> InTransition = AccessTools.MethodDelegate<Func<GameSession, bool>>(AccessTools.Method(typeof(GameSession), "IsTransitionInProgress"));
-
         private static readonly Func<ProjectMage.player.menu.PlayerMenu, bool> MenuOpen = AccessTools.MethodDelegate<Func<ProjectMage.player.menu.PlayerMenu, bool>>(AccessTools.Method(typeof(ProjectMage.player.menu.PlayerMenu), "IsModalActive"));
 
         /// <summary>True once the lists of items and monsters are there.</summary>
@@ -44,7 +42,8 @@ namespace Commander
             if (OutroManager.active || Credits.active) return "Not during the ending";
             // The scene at the table, when the player comes to the arena for the first time.
             if (ArenaStateMgr.active) return "Not during this scene";
-            return InTransition(GameSessionMgr.gameSession) ? "Wait until the area is loaded" : Online.Blocked;
+            // The game's own question for this leaves out the way into and out of a hunt.
+            return GameSessionMgr.gameSession.worldWarpFrame > 0f ? "Wait until the area is loaded" : Online.Blocked;
         }
 
         public static bool InMenu(Person person) { return MenuOpen(person.Player.menu); }
