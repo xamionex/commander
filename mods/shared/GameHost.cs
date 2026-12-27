@@ -294,8 +294,9 @@ namespace Commander
         /// <summary>Show a line on the screen of the game.</summary>
         public void Show(string text, double seconds)
         {
-            // The game fonts only have these characters for sure, and more than this is wider than the screen.
-            text = new string(text.Select(c => c >= ' ' && c <= '~' ? c : '?').ToArray());
+            // The fonts of the games have the letters of all their languages, but no emojis that the name of a kit can have.
+            text = new string(text.Select(c => c >= ' ' && c <= '~' || c > '~' && (char.IsLetterOrDigit(c) || char.IsPunctuation(c)) ? c : '?').ToArray());
+            // More than this is wider than the screen.
             if (text.Length > MaxShown) text = text.Substring(0, MaxShown - 3) + "...";
             _messages.RemoveAll(m => m.Key == text);
             if (_messages.Count >= MaxMessages) _messages.RemoveAt(0);
