@@ -1,7 +1,7 @@
 //! Kits are lists of items that are given together. The mod reads them from the game folder, so their keys work without the app.
 
 use crate::catalog::{Catalog, Item};
-use crate::config::write_file;
+use crate::config::{load_json, write_file};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -55,28 +55,14 @@ struct File<K> {
 }
 
 impl Kits {
-    /// Kits of the game with this mod folder. A file that can't be read is put aside, so nothing in it is lost.
+    /// Kits of the game with this mod folder, and what to tell the user when they can't be read.
     pub fn load(mod_folder: &Path) -> (Self, Option<String>) {
-        let file = mod_folder.join("kits.json");
-        let empty = Self { list: Vec::new(), file: Some(file.clone()) };
-        let text = match std::fs::read_to_string(&file) {
-            Ok(text) => text,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return (empty, None),
-            Err(error) => return (empty, Some(format!("Could not read {}: {error}", file.display()))),
-        };
-        match serde_json::from_str::<File<Vec<Kit>>>(&text) {
-            Ok(File { kits }) => (Self { list: kits, file: Some(file) }, None),
-            Err(error) => {
-                let aside = mod_folder.join("kits damaged.json");
-                let moved = std::fs::rename(&file, &aside).is_ok();
-                let place = if moved { format!(" It was moved to {}.", aside.display()) } else { String::new() };
-                (empty, Some(format!("Could not read your kits: {error}.{place}")))
-            }
-        }
+        let loaded = load_json::<File<Vec<Kit>>>(mod_folder.join("kits.json"));
+        (Self { list: loaded.content.map(|file| file.kits).unwrap_or_default(), file: loaded.file }, loaded.problem)
     }
 
     pub fn save(&self) -> Result<(), String> {
-        let file = self.file.as_ref().ok_or("There is no game folder to save the kits in")?;
+        let file = self.file.as_ref().ok_or("The kits were not saved, because the file with your old ones could not be read")?;
         let text = serde_json::to_string_pretty(&File { kits: &self.list }).map_err(|e| e.to_string())?;
         write_file(file, &text)
     }
@@ -176,6 +162,7 @@ mod tests {
         std::fs::write(folder.join("kits.json"), "{\"kits\": [").unwrap();
         let (kits, problem) = Kits::load(&folder);
         assert!(kits.list.is_empty() && problem.is_some());
+        kits.save().unwrap();
         assert_eq!(std::fs::read_to_string(folder.join("kits damaged.json")).unwrap(), "{\"kits\": [");
         std::fs::remove_dir_all(folder).unwrap();
     }

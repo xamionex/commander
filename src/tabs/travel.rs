@@ -81,7 +81,7 @@ impl TravelTab {
 
     fn places(&mut self, ui: &mut Ui, session: &Session, wish: &mut Option<(&str, Value)>) {
         heading(ui, if session.game == Game::Sas1 { "Sanctuaries and shrines" } else { "Checkpoints in this area" });
-        if session.places.is_empty() {
+        if session.places().is_empty() {
             center_text(ui, session.why_not().unwrap_or("There are none here."));
             return;
         }
@@ -89,7 +89,7 @@ impl TravelTab {
         ui.label(RichText::new("Works like the travel menu of the game: you wake up at the new place from then on.").weak());
         ui.add_space(4.0);
         let search = self.search.trim().to_lowercase();
-        let found: Vec<&Place> = session.places.iter().filter(|place| place.title.to_lowercase().contains(&search) || place.kind.to_lowercase().contains(&search)).collect();
+        let found: Vec<&Place> = session.places().iter().filter(|place| place.title.to_lowercase().contains(&search) || place.kind.to_lowercase().contains(&search)).collect();
         if found.is_empty() {
             center_text(ui, "Nothing found.");
         }

@@ -1,6 +1,6 @@
 //! The window: games and status at the top, one tab per kind of wish, messages at the bottom.
 
-use crate::config::Config;
+use crate::config::{self, Config};
 use crate::icons::Icons;
 use crate::mods::{self, ModState};
 use crate::session::{Event, Session};
@@ -11,6 +11,7 @@ use crate::world::add_spot;
 use egui::{Color32, RichText};
 use sas_parser::Game;
 use sas_ui::{Theme, ThemeEditorState, UPDATES, UpdateSettings, Updates, show_theme_window};
+use std::path::PathBuf;
 
 const GOOD: Color32 = Color32::from_rgb(90, 190, 90);
 /// How often to look whether BepInEx or the mod were installed in the meantime, in seconds.
@@ -36,6 +37,8 @@ const TABS: [(Tab, &str); 6] = [(Tab::Items, "Items"), (Tab::Bag, "Bag"), (Tab::
 pub struct CommanderApp {
     config: Config,
     game: Game,
+    /// Folder of the open game, when it is there.
+    folder: Option<PathBuf>,
     session: Session,
     icons: Icons,
     tab: Tab,
@@ -50,7 +53,8 @@ pub struct CommanderApp {
     installed: ModState,
     next_mod_check: f64,
     updates: Updates,
-    message: Option<String>,
+    /// What went wrong. Every line stays until the user closes it.
+    problems: Vec<String>,
     /// Good news, shown until it is closed.
     note: Option<String>,
     theme: Theme,
@@ -60,7 +64,7 @@ pub struct CommanderApp {
 
 impl CommanderApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        let mut config = Config::load();
+        let (mut config, problem) = Config::load(config::folder());
         for (game, folder) in steam::find_games() {
             if config.game_folder(game).is_none_or(|old| steam::find_game_in(old).is_none_or(|(found, _)| found != game)) {
                 config.set_game_folder(game, folder);
@@ -75,6 +79,7 @@ impl CommanderApp {
             theme: config.theme.clone().unwrap_or_else(Theme::dark),
             config,
             game,
+            folder: None,
             session: Session::new(game, None, || {}),
             icons: Icons::default(),
             tab: Tab::default(),
@@ -88,7 +93,7 @@ impl CommanderApp {
             installed: ModState::default(),
             next_mod_check: 0.0,
             updates,
-            message: None,
+            problems: problem.into_iter().collect(),
             note: None,
             theme_open: false,
             theme_editor: ThemeEditorState::default(),
@@ -101,27 +106,30 @@ impl CommanderApp {
         self.game = game;
         self.config.sas1_open = game == Game::Sas1;
         self.save_config();
-        self.check_mods();
-        let folder = self.config.game_folder(game).cloned();
-        self.icons = folder.as_ref().map(|folder| Icons::load(game, folder, ctx)).unwrap_or_default();
+        self.update_mods();
+        // A game can be on a drive that is not connected right now.
+        self.folder = self.config.game_folder(game).filter(|folder| folder.is_dir()).cloned();
+        self.check_mod();
+        self.icons = self.folder.as_ref().map(|folder| Icons::load(game, folder, ctx)).unwrap_or_default();
         let wake = ctx.clone();
-        self.session = Session::new(game, folder.map(|folder| mods::config_folder(&folder)), move || wake.request_repaint());
+        self.session = Session::new(game, self.folder.as_deref().map(mods::config_folder), move || wake.request_repaint());
         self.answer = None;
+        // Choices, searches and categories in the tabs belong to the last game.
+        self.items = ItemsTab::default();
+        self.bag = BagTab::default();
         self.kits = KitsTab::default();
         self.monsters = MonstersTab::default();
         self.travel = TravelTab::default();
-        self.forget_choices();
     }
 
-    /// Choices in the tabs are positions in lists that are different now.
-    fn forget_choices(&mut self) {
-        self.items.forget();
-        self.bag.forget();
+    /// See whether the mod of the open game is there.
+    fn check_mod(&mut self) {
+        self.installed = self.folder.as_ref().map(|folder| mods::state(folder, self.game)).unwrap_or_default();
     }
 
-    /// See whether the mod is there, and update old ones in both games.
-    fn check_mods(&mut self) {
-        let mut updated = Vec::new();
+    /// Update old mods in both games.
+    fn update_mods(&mut self) {
+        let (mut updated, mut errors) = (Vec::new(), Vec::new());
         for game in [Game::Sas1, Game::Sas2] {
             let Some(folder) = self.config.game_folder(game) else {
                 continue;
@@ -131,17 +139,17 @@ impl CommanderApp {
             }
             match mods::install(folder, game) {
                 Ok(()) => updated.push(game.label()),
-                Err(error) => self.message = Some(error),
+                Err(error) => errors.push(error),
             }
         }
+        errors.into_iter().for_each(|error| self.complain(error));
         if !updated.is_empty() {
             self.note = Some(format!("Updated the mod for {} to version {}. If the game is running, restart it.", updated.join(" and "), mods::VERSION));
         }
-        self.installed = self.config.game_folder(self.game).map(|folder| mods::state(folder, self.game)).unwrap_or_default();
     }
 
     fn install_mod(&mut self) {
-        let Some(folder) = self.config.game_folder(self.game) else {
+        let Some(folder) = &self.folder else {
             return;
         };
         match mods::install(folder, self.game) {
@@ -149,13 +157,19 @@ impl CommanderApp {
                 self.note = Some(format!("Installed the mod for {}, version {}. If the game is running, restart it.", self.game.label(), mods::VERSION));
                 self.installed = ModState::Ready;
             }
-            Err(error) => self.message = Some(error),
+            Err(error) => self.complain(error),
         }
     }
 
     fn save_config(&mut self) {
         if let Err(error) = self.config.save() {
-            self.message = Some(error);
+            self.complain(error);
+        }
+    }
+
+    fn complain(&mut self, problem: String) {
+        if !self.problems.contains(&problem) {
+            self.problems.push(problem);
         }
     }
 
@@ -163,7 +177,10 @@ impl CommanderApp {
         for event in self.session.read() {
             match event {
                 Event::Answer { ok, text } => self.answer = Some((ok, text, now + ANSWER_TIME)),
-                Event::NewCatalog => self.forget_choices(),
+                Event::Problem(text) => self.complain(text),
+                // The choices are positions in lists that are different now.
+                Event::NewCatalog => self.items.forget(),
+                Event::OtherPlayer => self.bag.forget(),
                 Event::Spot(spot) => {
                     add_spot(self.config.spots(self.game), spot);
                     self.save_config();
@@ -177,6 +194,9 @@ impl CommanderApp {
         let connected = self.session.connected();
         let running = self.session.mod_version();
         let mine = mods::numbers(mods::VERSION);
+        if self.folder.is_none() {
+            return (warn, "The game was not found".into());
+        }
         if !connected {
             return match self.installed {
                 ModState::NoBepInEx => (warn, "This game needs BepInEx first".into()),
@@ -190,7 +210,9 @@ impl CommanderApp {
             return (warn, "The mod is newer than this app. Update Commander".into());
         }
         if !running.is_empty() && running < mine {
-            return (warn, "Restart the game to use the updated mod".into());
+            // Windows doesn't let anyone replace the mod of a running game.
+            let what = if self.installed == ModState::Old { "Close the game, so the mod can be updated" } else { "Restart the game to use the updated mod" };
+            return (warn, what.into());
         }
         match (self.session.why_not(), self.session.player()) {
             (Some(reason), _) => (warn, reason.into()),
@@ -244,7 +266,6 @@ impl CommanderApp {
         for player in self.session.state.players.clone() {
             if ui.selectable_label(chosen == Some(player.id), &player.name).clicked() {
                 self.session.choose_player(player.id);
-                self.bag.forget();
             }
         }
     }
@@ -277,19 +298,18 @@ impl CommanderApp {
                 self.config.set_game_folder(game, folder);
                 self.open_game(game, ctx);
             }
-            None => self.message = Some("This folder does not contain one of the games".to_string()),
+            None => self.complain("This folder does not contain one of the games".to_string()),
         }
     }
 
     fn bottom(&mut self, ui: &mut egui::Ui) {
-        if let Some(message) = self.message.clone() {
-            ui.horizontal(|ui| {
-                ui.colored_label(ui.visuals().error_fg_color, message);
-                if ui.small_button("Close").clicked() {
-                    self.message = None;
-                }
+        self.problems.retain(|problem| {
+            let row = ui.horizontal_wrapped(|ui| {
+                ui.colored_label(ui.visuals().error_fg_color, problem);
+                ui.small_button("Close").clicked()
             });
-        }
+            !row.inner
+        });
         let now = ui.input(|i| i.time);
         match &self.answer {
             Some((ok, text, until)) if now < *until => {
@@ -326,7 +346,7 @@ impl eframe::App for CommanderApp {
         self.icons.update();
         if matches!(self.installed, ModState::NoBepInEx | ModState::Missing) && now >= self.next_mod_check {
             self.next_mod_check = now + MOD_CHECK;
-            self.check_mods();
+            self.check_mod();
         }
         egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
         egui::Panel::bottom("bottom").show(ui, |ui| self.bottom(ui));
@@ -339,7 +359,7 @@ impl eframe::App for CommanderApp {
             self.save_config();
         }
         egui::CentralPanel::default().show(ui, |ui| {
-            if self.config.game_folder(self.game).is_none() {
+            if self.folder.is_none() {
                 ui.centered_and_justified(|ui| ui.label(format!("{} was not found. Choose its folder at the top right.", self.game.label())));
                 return;
             }
