@@ -27,6 +27,8 @@ namespace Commander
         private TcpListener _listener;
         private int _connection;
         private bool _connected;
+        /// <summary>Set when nothing answers anymore. From then on every app only gets this.</summary>
+        private string _lastMessage;
 
         public LiveLink(string linkFile, Action<string> log)
         {
@@ -60,8 +62,20 @@ namespace Commander
         {
             lock (_lock)
             {
-                if (!_connected || _outgoing.Count >= MaxQueuedLines) return;
+                if (!_connected || _lastMessage != null || _outgoing.Count >= MaxQueuedLines) return;
                 _outgoing.Enqueue(JsonWriter.Write(message));
+                Monitor.PulseAll(_lock);
+            }
+        }
+
+        /// <summary>Send one last message. Apps that connect later get it too.</summary>
+        public void End(Dictionary<string, object> message)
+        {
+            lock (_lock)
+            {
+                _lastMessage = JsonWriter.Write(message);
+                _outgoing.Clear();
+                _outgoing.Enqueue(_lastMessage);
                 Monitor.PulseAll(_lock);
             }
         }
@@ -123,6 +137,7 @@ namespace Commander
                         id = ++_connection;
                         _connected = true;
                         _outgoing.Clear();
+                        if (_lastMessage != null) _outgoing.Enqueue(_lastMessage);
                         _incoming.Clear();
                         _incoming.Enqueue(new KeyValuePair<int, Dictionary<string, object>>(id, JsonWriter.Obj("type", "hello")));
                         Monitor.PulseAll(_lock);

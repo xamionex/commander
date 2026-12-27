@@ -32,6 +32,7 @@ namespace Commander
             {
                 _failed = true;
                 _instance.Log.LogError("Commander is off until the game restarts: " + e);
+                GameHost.Instance.Stop("Commander had a problem and is off until you restart the game");
             }
         }
     }

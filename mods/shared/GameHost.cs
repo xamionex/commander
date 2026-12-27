@@ -282,6 +282,9 @@ namespace Commander
             Link.Send(state);
         }
 
+        /// <summary>Tell the app that nothing works anymore, or it would wait for answers forever.</summary>
+        public void Stop(string reason) { Link.End(JsonWriter.Obj("type", "state", "game", Api.Game, "version", PluginInfo.PluginVersion, "why_not", reason)); }
+
         public void Log(string message)
         {
             _log(message);

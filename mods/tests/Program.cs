@@ -28,6 +28,7 @@ namespace Commander
             KeySettings();
             Ground();
             SaveCopies();
+            Connection();
             Console.WriteLine(_failed == 0 ? "Everything works" : _failed + " failed");
             return _failed == 0 ? 0 : 1;
         }
@@ -157,6 +158,70 @@ namespace Commander
             finally
             {
                 Directory.Delete(home, true);
+            }
+        }
+
+        /// <summary>The other end of the connection.</summary>
+        private sealed class App : IDisposable
+        {
+            private readonly TcpClient _client;
+            private readonly StreamReader _reader;
+
+            public App(int port, string token)
+            {
+                _client = new TcpClient("127.0.0.1", port);
+                _client.GetStream().ReadTimeout = 3000;
+                _reader = new StreamReader(_client.GetStream());
+                Send(JsonWriter.Write(JsonWriter.Obj("token", token)));
+            }
+
+            public void Send(string line)
+            {
+                var writer = new StreamWriter(_client.GetStream()) { NewLine = "\n" };
+                writer.WriteLine(line);
+                writer.Flush();
+            }
+
+            /// <summary>The next line, or null when the mod has closed the connection.</summary>
+            public string Line() { return _reader.ReadLine(); }
+
+            public void Dispose() { _client.Dispose(); }
+        }
+
+        /// <summary>What the mod gets next from the app.</summary>
+        private static string Next(LiveLink link)
+        {
+            Dictionary<string, object> message = null;
+            SpinWait.SpinUntil(() => (message = link.Receive()) != null, 3000);
+            return MiniJson.Str(MiniJson.Field(message, "type"));
+        }
+
+        private static void Connection()
+        {
+            var file = Path.GetTempFileName();
+            try
+            {
+                var link = new LiveLink(file, Console.WriteLine);
+                link.Start();
+                var info = Parse(File.ReadAllText(file));
+                int port = info.Whole("port", 0, 65535);
+                using (var stranger = new App(port, "guess")) Check("without the token the connection ends", stranger.Line() == null && !link.Connected);
+                using var first = new App(port, info.Text("token"));
+                Check("the mod hears about the app", Next(link) == "hello" && link.Connected);
+                link.Send(JsonWriter.Obj("type", "state"));
+                first.Send("{\"type\":\"do\"}");
+                Check("messages arrive on both sides", first.Line() == "{\"type\":\"state\"}" && Next(link) == "do");
+                using var second = new App(port, info.Text("token"));
+                Check("the newest app wins", Next(link) == "hello" && first.Line() == null);
+                link.End(JsonWriter.Obj("why_not", "broken"));
+                link.Send(JsonWriter.Obj("type", "state"));
+                Check("after the end the app hears why", second.Line() == "{\"why_not\":\"broken\"}");
+                using var third = new App(port, info.Text("token"));
+                Check("an app that connects later hears it too, and nothing else is sent", second.Line() == null && third.Line() == "{\"why_not\":\"broken\"}");
+            }
+            finally
+            {
+                File.Delete(file);
             }
         }
     }
