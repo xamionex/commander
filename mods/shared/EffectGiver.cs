@@ -42,7 +42,7 @@ namespace Commander
         public string Give(Person person, Request request)
         {
             var kind = Find(request);
-            int seconds = request.Whole("seconds", 1, MostSeconds);
+            int seconds = request.Whole("seconds", 1, Online.Active ? Math.Min(MostSeconds, kind.MostOnline) : MostSeconds);
             if (kind.OnWeapon)
                 foreach (var other in Effects.Kinds.Where(k => k.OnWeapon)) Effects.Clear(person.Character, other.Id);
             Effects.Set(person.Character, kind, seconds);

@@ -33,7 +33,7 @@ namespace Commander
             new EffectKind(CharBuffs.BUFF_BLESS, "Blessing", "A quarter more damage and 25 more defense."),
             new EffectKind(CharBuffs.BUFF_VAMPIRE, "Vampirism", "Your hits heal you for 5% of their damage."),
             new EffectKind(CharBuffs.BUFF_STAMINA, "Endurance", "Stamina comes back faster."),
-            new EffectKind(CharBuffs.BUFF_INVISIBLE, "Invisibility", "Hides your body. Monsters still find you."),
+            new EffectKind(CharBuffs.BUFF_INVISIBLE, "Invisibility", "Hides your body. Monsters still find you. Online it lasts a minute at most.") { MostOnline = 60 },
             new EffectKind(CharBuffs.BUFF_CHAMELEON, "Disguise", "You look like an object of this area until you attack or get hit.") { Endless = true },
             Harmful(CharBuffs.DEBUFF_BURNING, "Burning", "Takes 1% of your health every second."),
             Harmful(CharBuffs.DEBUFF_POISONED, "Poisoned", "Takes 1% of your health every second."),
@@ -63,9 +63,31 @@ namespace Commander
 
         public static void Clear(Character c, int id)
         {
+            if (id == CharBuffs.BUFF_CHAMELEON)
+            {
+                // An attack ends it like this. It takes a second to fade away, and the other players notice it too.
+                c.buffs.CharAttack();
+                return;
+            }
+            bool tell = IsBad(id) && c.buffs.buff[id].duration > 0f;
             c.buffs.buff[id].duration = 0f;
             c.buffs.buff[id].build = 0f;
+            if (tell) TellOthers(c);
         }
+
+        /// <summary>The game can only tell the other players that all bad effects are over, so the ones that are left have to start there again.</summary>
+        private static void TellOthers(Character c)
+        {
+            NetworkEvents.OnBuffCleanse(c.ID);
+            for (int id = 0; id < CharBuffs.TOTAL_BUFFS; id++)
+            {
+                var left = c.buffs.buff[id];
+                if (IsBad(id) && left.duration > 0f) NetworkEvents.OnSetBuff(c.ID, id, left.power, left.duration, left.build, -1, left.maxDuration);
+            }
+        }
+
+        /// <summary>The ones that Cleanse ends.</summary>
+        private static bool IsBad(int id) { return id >= CharBuffs.DEBUFF_POISONED && id <= CharBuffs.DEBUFF_ELECTRIFIED || id >= CharBuffs.DEBUFF_CONFUSED && id <= CharBuffs.DEBUFF_CENSER; }
 
         /// <summary>End all bad effects like the items of the game do. This also tells the other players.</summary>
         public static void ClearBad(Character c) { c.buffs.Cleanse(); }
@@ -73,6 +95,8 @@ namespace Commander
         public static float SecondsLeft(Character c, EffectKind kind)
         {
             var effect = c.buffs.buff[kind.Id];
+            // Only fading away.
+            if (kind.Id == CharBuffs.BUFF_CHAMELEON && effect.duration <= 1f) return 0f;
             return effect.threshhold && effect.build < effect.buildThresh ? 0f : effect.duration;
         }
     }

@@ -15,6 +15,8 @@ namespace Commander
         public bool OnWeapon;
         /// <summary>Ends by something that happens and not by time.</summary>
         public bool Endless;
+        /// <summary>The longest time in seconds while playing online. Friends don't notice when some effects end early, so those are short.</summary>
+        public int MostOnline = int.MaxValue;
 
         public EffectKind(int id, string title, string about)
         {
