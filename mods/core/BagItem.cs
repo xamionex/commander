@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace Commander
@@ -17,7 +18,7 @@ namespace Commander
 
         public Dictionary<string, object> ToJson()
         {
-            return JsonWriter.Obj("slot", Slot, "name", Name, "count", Count, "level", Level, "most", Most, "worn", Worn, "stored", Stored);
+            return JsonWriter.Obj("slot", Slot, "name", Name, "count", Math.Max(0, Count), "level", Math.Max(0, Level), "most", Most, "worn", Worn, "stored", Stored);
         }
     }
 }

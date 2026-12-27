@@ -179,21 +179,28 @@ namespace Commander
         private void OnMessage(Dictionary<string, object> message)
         {
             var request = new Request(message);
-            switch (request.Text("type"))
+            try
             {
-                case "hello":
-                    SendState(true);
-                    _newApp = true;
-                    break;
-                case "watch":
-                    _watched = request.Whole("player", 0, 3);
-                    ForgetPlayer();
-                    break;
-                case "kits": _kits.Load(); break;
-                case "do":
-                    bool done = Do(request.Text("what"), request.Whole("player", 0, 3), request, out string answer);
-                    Link.Send(JsonWriter.Obj("type", "done", "id", request.Number("id", 0, int.MaxValue), "ok", done, "text", answer));
-                    break;
+                switch (request.Text("type"))
+                {
+                    case "hello":
+                        SendState(true);
+                        _newApp = true;
+                        break;
+                    case "watch":
+                        _watched = request.Whole("player", 0, 3);
+                        ForgetPlayer();
+                        break;
+                    case "kits": _kits.Load(); break;
+                    case "do":
+                        bool done = Do(request.Text("what"), request.Whole("player", 0, 3), request, out string answer);
+                        Link.Send(JsonWriter.Obj("type", "done", "id", request.Number("id", 0, int.MaxValue), "ok", done, "text", answer));
+                        break;
+                }
+            }
+            catch (Refusal refusal)
+            {
+                Log("The app sent something odd: " + refusal.Message);
             }
         }
 

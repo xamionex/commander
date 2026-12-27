@@ -16,7 +16,7 @@ namespace Commander
 
         public Request(Dictionary<string, object> fields) { _fields = fields; }
 
-        public bool Has(string key) { return _fields.ContainsKey(key); }
+        public bool Has(string key) { return MiniJson.Field(_fields, key) != null; }
         public string Text(string key) { return MiniJson.Str(MiniJson.Field(_fields, key)); }
         public bool Flag(string key) { return MiniJson.Bool(MiniJson.Field(_fields, key)); }
 
@@ -26,10 +26,11 @@ namespace Commander
             return (int)Math.Floor(value);
         }
 
+        /// <summary>The smallest one when it is missing. Anything else that is no number is refused, because a guess could change the wrong thing.</summary>
         public double Number(string key, double least, double most)
         {
-            double value = MiniJson.Num(MiniJson.Field(_fields, key), least);
-            if (double.IsNaN(value)) return least;
+            if (!Has(key)) return least;
+            if (!(MiniJson.Field(_fields, key) is double value) || double.IsNaN(value)) throw new Refusal("\"" + key + "\" is not a number");
             return Math.Max(least, Math.Min(most, value));
         }
 

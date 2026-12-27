@@ -10,10 +10,10 @@ namespace Commander
     /// <summary>Writes the same object tree that MiniJson reads. Object keys are sorted, so equal data gives equal text.</summary>
     public static class JsonWriter
     {
-        public static string Write(object value, ICollection<string> skipKeys = null)
+        public static string Write(object value)
         {
             var sb = new StringBuilder();
-            Append(sb, value, skipKeys);
+            Append(sb, value);
             return sb.ToString();
         }
 
@@ -24,7 +24,7 @@ namespace Commander
             return result;
         }
 
-        private static void Append(StringBuilder sb, object value, ICollection<string> skipKeys)
+        private static void Append(StringBuilder sb, object value)
         {
             if (value == null) sb.Append("null");
             else if (value is string text) AppendString(sb, text);
@@ -35,12 +35,11 @@ namespace Commander
                 bool first = true;
                 foreach (var key in obj.Keys.OrderBy(k => k, StringComparer.Ordinal))
                 {
-                    if (skipKeys != null && skipKeys.Contains(key)) continue;
                     if (!first) sb.Append(',');
                     first = false;
                     AppendString(sb, key);
                     sb.Append(':');
-                    Append(sb, obj[key], skipKeys);
+                    Append(sb, obj[key]);
                 }
                 sb.Append('}');
             }
@@ -52,7 +51,7 @@ namespace Commander
                 {
                     if (!first) sb.Append(',');
                     first = false;
-                    Append(sb, item, skipKeys);
+                    Append(sb, item);
                 }
                 sb.Append(']');
             }

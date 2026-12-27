@@ -1,7 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Net.Sockets;
+using System.Text;
+using System.Threading;
 
 namespace Commander
 {
@@ -28,6 +32,13 @@ namespace Commander
             return _failed == 0 ? 0 : 1;
         }
 
+        private static bool Throws<T>(Action action) where T : Exception
+        {
+            try { action(); }
+            catch (T) { return true; }
+            return false;
+        }
+
         private static Request Parse(string json) { return new Request(MiniJson.AsObject(MiniJson.Parse(json))); }
 
         private static void Json()
@@ -35,6 +46,8 @@ namespace Commander
             var text = JsonWriter.Write(JsonWriter.Obj("b", 1.5, "a", "x\"\n", "list", new[] { 1, 2 }, "none", null, "on", true));
             Check("JSON is written with sorted keys", text == "{\"a\":\"x\\\"\\n\",\"b\":1.5,\"list\":[1,2],\"none\":null,\"on\":true}");
             Check("JSON is read back the same", JsonWriter.Write(MiniJson.Parse(text)) == text);
+            Check("endless brackets are refused", Throws<FormatException>(() => MiniJson.Parse(new string('[', 1000000))));
+            Check("many short lists are fine", MiniJson.AsArray(MiniJson.Parse("[" + string.Join(",", Enumerable.Repeat("[[1]]", 1000)) + "]")).Count == 1000);
         }
 
         private static void Requests()
@@ -44,6 +57,9 @@ namespace Commander
             Check("half items are rounded down", request.Whole("half", 1, 99) == 2);
             Check("a missing number is the smallest one", request.Whole("nothing", 1, 99) == 1);
             Check("a missing text is empty", request.Text("nothing") == "" && !request.Has("nothing"));
+            var odd = Parse("{\"text\":\"5\",\"flag\":true,\"none\":null}");
+            Check("what is no number is refused", Throws<Refusal>(() => odd.Whole("text", 1, 99)) && Throws<Refusal>(() => odd.Whole("flag", 0, 1)));
+            Check("null is the same as missing", !odd.Has("none") && odd.Whole("none", 1, 99) == 1);
             Check("only objects of a list count", string.Join(",", request.List("items").Select(i => i.Text("name"))) == "a,b");
         }
 

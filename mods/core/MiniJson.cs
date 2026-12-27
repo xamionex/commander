@@ -6,8 +6,8 @@ using System.Text;
 namespace Commander
 {
     /// <summary>
-    /// Minimal JSON reader for the kits and the live link. Produces Dictionary<string, object>,
-    /// List<object>, string, double, bool and null.
+    /// Minimal JSON reader for the kits and the live link.
+    /// It gives Dictionary, List, string, double, bool and null.
     /// </summary>
     public static class MiniJson
     {
@@ -39,13 +39,6 @@ namespace Commander
             return value as string ?? fallback;
         }
 
-        public static double Num(object value, double fallback = 0.0)
-        {
-            if (value is double) return (double)value;
-            if (value is bool) return ((bool)value) ? 1.0 : 0.0;
-            return fallback;
-        }
-
         public static bool Bool(object value, bool fallback = false)
         {
             if (value is bool) return (bool)value;
@@ -55,8 +48,11 @@ namespace Commander
 
         private sealed class Parser
         {
+            /// <summary>Much more than any real message has. Endless brackets would use up the stack and end the game.</summary>
+            private const int MostNested = 50;
+
             private readonly string _text;
-            private int _pos;
+            private int _pos, _nested;
 
             public Parser(string text)
             {
@@ -78,8 +74,13 @@ namespace Commander
                 SkipWhitespace();
                 if (_pos >= _text.Length) throw Error("unexpected end of JSON");
                 char c = _text[_pos];
-                if (c == '{') return ParseObject();
-                if (c == '[') return ParseArray();
+                if (c == '{' || c == '[')
+                {
+                    if (++_nested > MostNested) throw Error("too many brackets inside of each other");
+                    object value = c == '{' ? (object)ParseObject() : ParseArray();
+                    _nested--;
+                    return value;
+                }
                 if (c == '"') return ParseString();
                 if (c == '-' || (c >= '0' && c <= '9')) return ParseNumber();
                 if (MatchLiteral("true")) return true;
